@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="HomeVerse helps Australian homeowners check furniture fit, layout and delivery timing before moving in.">
+  <title>HomeVerse — Furniture decisions, made before move-in</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="#top" aria-label="HomeVerse home">
+      <span class="brand-mark" aria-hidden="true">
+        <span></span>
+      </span>
+      <span>HomeVerse</span>
+    </a>
+
+    <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
+      <span></span><span></span>
+      <span class="sr-only">Open menu</span>
+    </button>
+
+    <nav id="site-nav" class="site-nav" aria-label="Main navigation">
+      <a href="#how-it-works">How it works</a>
+      <a href="#what-you-get">What you get</a>
+      <a href="#early-access">Early access</a>
+    </nav>
+
+    <a class="button button-small button-dark header-cta" href="#early-access">Join the pilot</a>
+  </header>
+
+  <main id="top">
+    <section class="hero section-shell">
+      <div class="hero-copy">
+        <div class="eyebrow">
+          <span class="pulse"></span>
+          Now inviting Australian homeowners
+        </div>
+        <h1>Know it fits.<br><span>Before you buy it.</span></h1>
+        <p class="hero-lede">
+          Upload your floor plan and furniture shortlist. Get clear answers on fit,
+          layout and timing before move-in.
+        </p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#early-access">
+            Check my furniture
+            <span aria-hidden="true">↗</span>
+          </a>
+          <a class="text-link" href="#how-it-works">See how it works <span>↓</span></a>
+        </div>
+        <div class="trust-row">
+          <div class="avatar-stack" aria-hidden="true">
+            <span>JL</span><span>AR</span><span>MK</span>
+          </div>
+          <p><strong>Free pilot access</strong><br>No credit card required</p>
+        </div>
+      </div>
+
+      <div class="hero-visual hero-photo-visual" aria-label="Example HomeVerse furniture fit analysis">
+        <div class="hero-room-photo">
+          <img src="assets/homeverse-living-room.png" alt="Warm contemporary Australian living room with a green sofa">
+          <div class="photo-label">
+            <span>MY HOME / LIVING ROOM</span>
+            <strong>5.2 × 4.5m</strong>
+          </div>
+          <span class="status-pill photo-status"><i></i> Ready to plan</span>
+          <div class="measure-line measure-walkway"><span>1200mm clear walkway</span></div>
+        </div>
+
+        <div class="floating-card fit-card">
+          <div class="fit-icon">✓</div>
+          <div>
+            <span class="micro-label">SOFA FIT</span>
+            <strong>Great fit</strong>
+            <small>1200mm clear walkway</small>
+          </div>
+        </div>
+
+        <div class="floating-card timing-card">
+          <span class="calendar-icon">14</span>
+          <div>
+            <span class="micro-label">ORDER BY</span>
+            <strong>14 June</strong>
+            <small>8–10 week lead time</small>
+          </div>
+        </div>
+
+        <div class="furniture-chip">
+          <div class="mini-sofa"><span></span><span></span></div>
+          <div>
+            <small>Your shortlist</small>
+            <strong>Oslo 3-seat sofa</strong>
+          </div>
+          <span class="chip-check">✓</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="problem-strip">
+      <div class="section-shell problem-inner">
+        <p>Furniture shopping shouldn't feel like a gamble.</p>
+        <div class="problem-list">
+          <span><i>×</i> Wrong size</span>
+          <span><i>×</i> Awkward walkways</span>
+          <span><i>×</i> Missed delivery dates</span>
+          <span><i>×</i> Expensive regrets</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="explore-section section-shell">
+      <div class="explore-heading">
+        <div>
+          <span class="kicker">BUILD YOUR DIGITAL HOME</span>
+          <h2>Start with the rooms<br>you live in.</h2>
+        </div>
+        <p>Add the spaces you want to plan. Each room becomes a home for your furniture shortlist, measurements and decisions.</p>
+      </div>
+
+      <div class="home-builder">
+        <div class="builder-scene">
+          <img src="assets/homeverse-living-room.png" alt="Warm contemporary living room">
+          <div class="builder-scene-shade"></div>
+          <div class="builder-scene-copy">
+            <span>YOUR HOME, ROOM BY ROOM</span>
+            <strong>Make every piece<br>feel at home.</strong>
+            <p>Collect what you love. Check what works.</p>
+          </div>
+          <div class="builder-progress">
+            <span>MY HOME</span>
+            <strong><i id="room-count">1</i><b id="room-count-label"> room added</b></strong>
+          </div>
+        </div>
+
+        <div class="room-selector">
+          <div class="selector-top">
+            <div>
+              <span class="kicker">CHOOSE YOUR SPACES</span>
+              <h3>What's in your new home?</h3>
+            </div>
+            <span class="selector-count"><i id="selector-count">1</i>/6</span>
+          </div>
+
+          <div class="room-options">
+            <button class="room-option selected" type="button" aria-pressed="true">
+              <span class="room-icon icon-living"></span>
+              <span><strong>Living room</strong><small>Sofas, tables & TV</small></span>
+              <i class="add-room" aria-hidden="true"></i>
+            </button>
+            <button class="room-option" type="button" aria-pressed="false">
+              <span class="room-icon icon-dining"></span>
+              <span><strong>Dining room</strong><small>Table, chairs & flow</small></span>
+              <i class="add-room" aria-hidden="true"></i>
+            </button>
+            <button class="room-option" type="button" aria-pressed="false">
+              <span class="room-icon icon-bedroom"></span>
+              <span><strong>Main bedroom</strong><small>Bed, storage & clearance</small></span>
+              <i class="add-room" aria-hidden="true"></i>
+            </button>
+            <button class="room-option" type="button" aria-pressed="false">
+              <span class="room-icon icon-kids"></span>
+              <span><strong>Kids' room</strong><small>Safe, flexible & practical</small></span>
+              <i class="add-room" aria-hidden="true"></i>
+            </button>
+            <button class="room-option" type="button" aria-pressed="false">
+              <span class="room-icon icon-study"></span>
+              <span><strong>Study</strong><small>Desk, chair & storage</small></span>
+              <i class="add-room" aria-hidden="true"></i>
+            </button>
+            <button class="room-option" type="button" aria-pressed="false">
+              <span class="room-icon icon-outdoor"></span>
+              <span><strong>Outdoor</strong><small>Setting, shade & space</small></span>
+              <i class="add-room" aria-hidden="true"></i>
+            </button>
+          </div>
+
+          <a class="button button-dark builder-action" href="#early-access">
+            Start planning my home <span aria-hidden="true">→</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="room-grid">
+        <a class="room-card room-card-large" href="#early-access">
+          <img src="assets/homeverse-living-room.png" alt="">
+          <span class="room-shade"></span>
+          <div><small>01 / MOST POPULAR</small><strong>Living room</strong><span>Check sofas, tables and TV distance →</span></div>
+        </a>
+        <a class="room-card room-bedroom" href="#early-access">
+          <span class="room-art bed-art"><i></i></span>
+          <div><small>02 / REST & STORAGE</small><strong>Bedroom</strong><span>Plan bedsides and clearances →</span></div>
+        </a>
+        <a class="room-card room-dining" href="#early-access">
+          <span class="room-art dining-art"><i></i><i></i><i></i></span>
+          <div><small>03 / EVERYDAY FLOW</small><strong>Dining</strong><span>Keep chairs and walkways working →</span></div>
+        </a>
+        <a class="room-card room-outdoor" href="#early-access">
+          <span class="room-art outdoor-art"><i></i></span>
+          <div><small>04 / AUSTRALIAN LIVING</small><strong>Outdoor</strong><span>Fit the setting to the space →</span></div>
+        </a>
+      </div>
+
+      <div class="decision-shortcuts">
+        <span class="shortcut-label">Or start with a decision</span>
+        <a href="#early-access">Will this sofa fit?</a>
+        <a href="#early-access">How big should my dining table be?</a>
+        <a href="#early-access">When do I need to order?</a>
+      </div>
+    </section>
+
+    <section id="how-it-works" class="how-section section-shell">
+      <div class="section-heading">
+        <div>
+          <span class="kicker">A BETTER WAY TO PLAN</span>
+          <h2>Three steps to a home<br>that works.</h2>
+        </div>
+        <p>HomeVerse turns the information you already have into practical, room-by-room decisions.</p>
+      </div>
+
+      <div class="steps-grid">
+        <article class="step-card">
+          <span class="step-number">01</span>
+          <div class="step-illustration upload-illustration">
+            <div class="paper paper-back"></div>
+            <div class="paper paper-front">
+              <span></span><span></span><span></span>
+              <i>PDF</i>
+            </div>
+            <div class="upload-arrow">↑</div>
+          </div>
+          <h3>Upload your floor plan</h3>
+          <p>Builder PDF, real estate plan or a clear photo. We'll map the rooms and key dimensions.</p>
+        </article>
+
+        <article class="step-card featured-step">
+          <span class="step-number">02</span>
+          <div class="step-illustration shortlist-illustration">
+            <div class="photo-card photo-one"><span class="chair-shape"></span></div>
+            <div class="photo-card photo-two"><span class="lamp-shape"></span></div>
+            <div class="photo-card photo-three"><span class="table-shape"></span></div>
+            <div class="add-dot">+</div>
+          </div>
+          <h3>Add furniture you love</h3>
+          <p>Paste a product link or upload a photo. Add dimensions if you have them.</p>
+        </article>
+
+        <article class="step-card">
+          <span class="step-number">03</span>
+          <div class="step-illustration advice-illustration">
+            <div class="score-ring"><span>92</span><small>FIT SCORE</small></div>
+            <div class="advice-bars"><span></span><span></span><span></span></div>
+          </div>
+          <h3>Get a clear recommendation</h3>
+          <p>See what fits, what needs attention and what to order first, in plain English.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="what-you-get" class="results-section">
+      <div class="section-shell results-grid">
+        <div class="results-copy">
+          <span class="kicker kicker-light">YOUR PRE-PURCHASE CHECK</span>
+          <h2>Confidence for every room.</h2>
+          <p class="results-intro">Not another moodboard. A practical check built around your actual home, family and move-in date.</p>
+
+          <div class="result-list">
+            <div class="result-item">
+              <span>01</span>
+              <div><h3>Will it fit?</h3><p>Room dimensions, furniture scale and usable space.</p></div>
+            </div>
+            <div class="result-item">
+              <span>02</span>
+              <div><h3>Will the room flow?</h3><p>Walkways, doors, circulation and everyday usability.</p></div>
+            </div>
+            <div class="result-item">
+              <span>03</span>
+              <div><h3>When should I order?</h3><p>Lead times mapped back from your move-in date.</p></div>
+            </div>
+            <div class="result-item">
+              <span>04</span>
+              <div><h3>Does it work for us?</h3><p>Practical considerations for children, pets and real life.</p></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="report-card">
+          <div class="report-top">
+            <div class="report-brand"><span class="brand-mark mini"><span></span></span> HomeVerse</div>
+            <span>ROOM CHECK / 01</span>
+          </div>
+          <div class="report-title">
+            <div><small>LIVING ROOM</small><h3>Your sofa check</h3></div>
+            <div class="report-score">92<small>/100</small></div>
+          </div>
+          <div class="report-image">
+            <div class="report-wall-art"></div>
+            <div class="report-sofa"><span></span><span></span><span></span></div>
+            <div class="report-table"></div>
+            <div class="report-plant"></div>
+            <span class="measurement">1200mm clear</span>
+          </div>
+          <div class="report-verdict">
+            <span>✓</span>
+            <div><strong>Recommended</strong><p>This sofa is well-proportioned for your room and keeps the main walkway clear.</p></div>
+          </div>
+          <div class="report-metrics">
+            <div><small>SIZE FIT</small><strong>Excellent</strong></div>
+            <div><small>WALKWAY</small><strong>1200mm</strong></div>
+            <div><small>ORDER BY</small><strong>14 June</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="audience-section section-shell">
+      <div class="audience-card">
+        <div class="audience-copy">
+          <span class="kicker">BUILT FOR THE 90 DAYS BEFORE MOVE-IN</span>
+          <h2>Your new home is getting closer.<br>Your decisions should too.</h2>
+          <p>For Australian apartment, townhouse and house-and-land buyers who have a floor plan and a growing furniture shortlist.</p>
+        </div>
+        <div class="timeline" aria-label="Move-in planning timeline">
+          <div class="timeline-line"><span></span></div>
+          <div class="timeline-point active"><strong>T–90</strong><span>Get floor plan</span></div>
+          <div class="timeline-point"><strong>T–60</strong><span>Build shortlist</span></div>
+          <div class="timeline-point"><strong>T–30</strong><span>Place orders</span></div>
+          <div class="timeline-point"><strong>MOVE</strong><span>Move in</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="early-access" class="signup-section">
+      <div class="section-shell signup-grid">
+        <div>
+          <span class="kicker">FOUNDING HOME PILOT</span>
+          <h2>Planning a move?<br>Let's make the big decisions easier.</h2>
+          <p>We're inviting a small group of Australian homeowners to try HomeVerse free and help shape the product.</p>
+          <div class="pilot-includes">
+            <span>✓ One room furniture fit check</span>
+            <span>✓ Personalised layout feedback</span>
+            <span>✓ Order timing guidance</span>
+          </div>
+        </div>
+
+        <form class="signup-form" id="signup-form">
+          <div class="form-header">
+            <span>FREE EARLY ACCESS</span>
+            <strong>Join the pilot</strong>
+          </div>
+          <label>
+            Your name
+            <input type="text" name="name" autocomplete="name" placeholder="e.g. Emma Chen" required>
+          </label>
+          <label>
+            Email address
+            <input type="email" name="email" autocomplete="email" placeholder="you@example.com" required>
+          </label>
+          <label>
+            What are you moving into?
+            <select name="home_type" required>
+              <option value="" disabled selected>Select your home type</option>
+              <option>Apartment</option>
+              <option>Townhouse</option>
+              <option>House & Land</option>
+              <option>Established home</option>
+            </select>
+          </label>
+          <label>
+            Expected move-in
+            <select name="move_in" required>
+              <option value="" disabled selected>Choose a timeframe</option>
+              <option>Within 30 days</option>
+              <option>1–3 months</option>
+              <option>3–6 months</option>
+              <option>More than 6 months</option>
+            </select>
+          </label>
+          <button class="button button-primary form-submit" type="submit">
+            Request early access <span>↗</span>
+          </button>
+          <p class="form-note">No spam. Just an invitation when your place is ready.</p>
+          <div class="form-success" role="status" aria-live="polite">
+            <span>✓</span>
+            <div><strong>You're on the list.</strong><p>We'll be in touch about the founding home pilot.</p></div>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="section-shell footer-inner">
+      <a class="brand brand-light" href="#top">
+        <span class="brand-mark" aria-hidden="true"><span></span></span>
+        <span>HomeVerse</span>
+      </a>
+      <p>Better furniture decisions, before move-in.</p>
+      <div class="footer-links">
+        <a href="mailto:hello@homeverse.com.au">hello@homeverse.com.au</a>
+        <span>Australia</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
