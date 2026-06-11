@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173a32">
+  <title>Furniture discovery | HomeVerse</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="catalog.css">
+</head>
+<body>
+  <header class="app-header">
+    <a class="back-link" href="index.html" aria-label="Back to HomeVerse landing page">&larr;</a>
+    <a class="brand" href="index.html"><span class="brand-mark"><i></i></span>HomeVerse</a>
+    <button class="cart-button" id="cart-button" type="button" aria-label="Open liked furniture">
+      Liked <span id="cart-count">0</span>
+    </button>
+  </header>
+
+  <main>
+    <section class="room-step" id="room-step">
+      <div class="intro-copy">
+        <span class="eyebrow">QUICK FURNITURE DISCOVERY</span>
+        <h1>Which room are<br>you shopping for?</h1>
+        <p>Choose a room, then move quickly through a curated set. You can change rooms at any time.</p>
+      </div>
+      <div class="room-list" id="room-list">
+        <button type="button" data-room="Living Room"><span>01</span><strong>Living room</strong><small>4 pieces</small><i>&rarr;</i></button>
+        <button type="button" data-room="Dining Room"><span>02</span><strong>Dining room</strong><small>2 pieces</small><i>&rarr;</i></button>
+        <button type="button" data-room="Bedroom"><span>03</span><strong>Bedroom</strong><small>2 pieces</small><i>&rarr;</i></button>
+        <button type="button" data-room="Study"><span>04</span><strong>Study</strong><small>2 pieces</small><i>&rarr;</i></button>
+        <button type="button" data-room="All"><span>05</span><strong>Whole home</strong><small>10 pieces</small><i>&rarr;</i></button>
+      </div>
+    </section>
+
+    <section class="deck-step" id="deck-step" hidden>
+      <div class="deck-topline">
+        <button id="change-room" type="button">&larr; Change room</button>
+        <span id="room-name"></span>
+        <span id="progress-label">1 of 1</span>
+      </div>
+      <div class="progress-track"><span id="progress-bar"></span></div>
+
+      <div class="deck-stage">
+        <article class="product-card" id="product-card">
+          <div class="gesture-stamp" id="gesture-stamp"></div>
+          <div class="product-image"><img id="product-image" src="" alt=""></div>
+          <div class="product-content">
+            <div class="product-meta"><span id="product-category"></span><span id="product-lead"></span></div>
+            <h2 id="product-name"></h2>
+            <dl>
+              <div><dt>Material</dt><dd id="product-material"></dd></div>
+              <div><dt>Details</dt><dd id="product-detail"></dd></div>
+              <div><dt>Size</dt><dd id="product-size"></dd></div>
+              <div><dt>Colour</dt><dd id="product-colour"></dd></div>
+            </dl>
+          </div>
+        </article>
+      </div>
+
+      <div class="gesture-guide" aria-label="Furniture actions">
+        <button class="action-button dislike" type="button" data-action="dislike"><b>&uarr;</b><span>Not for me</span></button>
+        <button class="action-button neutral" type="button" data-action="neutral"><b>&harr;</b><span>No feeling</span></button>
+        <button class="action-button like" type="button" data-action="like"><b>&darr;</b><span>Like it</span></button>
+      </div>
+      <p class="swipe-hint">Swipe up to discard, sideways to skip, or down to add to your liked list.</p>
+    </section>
+
+    <section class="complete-step" id="complete-step" hidden>
+      <span class="eyebrow">ROOM COMPLETE</span>
+      <h1>That was quick.</h1>
+      <p id="complete-copy"></p>
+      <div class="complete-actions">
+        <button class="primary-button" id="view-liked" type="button">View liked furniture</button>
+        <button class="secondary-button" id="try-another" type="button">Try another room</button>
+      </div>
+    </section>
+  </main>
+
+  <aside class="liked-drawer" id="liked-drawer" aria-hidden="true">
+    <div class="drawer-backdrop" data-close-drawer></div>
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <div><span class="eyebrow">YOUR LIKED LIST</span><h2>Furniture to revisit</h2></div>
+        <button type="button" data-close-drawer aria-label="Close liked furniture">&times;</button>
+      </div>
+      <div class="liked-list" id="liked-list"></div>
+      <p class="drawer-note">Supplier pricing is shown in CNY for early comparison only. Australian freight, duties, GST and installation are not included.</p>
+    </div>
+  </aside>
+
+  <script src="products.js"></script>
+  <script src="catalog.js"></script>
+</body>
+</html>
