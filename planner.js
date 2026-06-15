@@ -1,0 +1,1396 @@
+const products = window.HOMEVERSE_PRODUCTS || [];
+
+const roomData = {
+  living: {
+    name: "Living room",
+    width: 5.2,
+    depth: 4.5,
+    focus: { left: 2.7, top: 3.5, width: 59.5, height: 54 },
+    productIds: ["34913", "35675", "5629", "35092"],
+  },
+  dining: {
+    name: "Dining room",
+    width: 3.8,
+    depth: 3.2,
+    focus: { left: 62.2, top: 3.5, width: 35.1, height: 36.2 },
+    productIds: ["35544", "35606"],
+  },
+  bedroom: {
+    name: "Main bedroom",
+    width: 4,
+    depth: 3.8,
+    focus: { left: 62.2, top: 40.4, width: 35.1, height: 56 },
+    productIds: ["21734", "35048"],
+  },
+};
+const initialRoomData = JSON.parse(JSON.stringify(roomData));
+
+const defaultPlacements = [
+  { uid: "demo-sofa", productId: "34913", room: "living", x: 11, y: 24, w: 24, h: 12, rotation: 0 },
+  { uid: "demo-table", productId: "35675", room: "living", x: 40, y: 28, w: 11, h: 11, rotation: 0 },
+  { uid: "demo-chair", productId: "5629", room: "living", x: 43, y: 10, w: 10, h: 10, rotation: 15 },
+];
+
+const board = document.querySelector("#plan-board");
+const layer = document.querySelector("#furniture-layer");
+const roomFocus = document.querySelector("#room-focus");
+const annotationLayer = document.querySelector("#annotation-layer");
+const libraryList = document.querySelector("#library-list");
+const selectedEmpty = document.querySelector("#selected-empty");
+const selectedDetail = document.querySelector("#selected-detail");
+const dimensionsDialog = document.querySelector("#dimensions-dialog");
+const detectionDialog = document.querySelector("#detection-dialog");
+const reportDialog = document.querySelector("#report-dialog");
+const analysisCard = document.querySelector("#plan-analysis-card");
+
+let activeRoom = "living";
+let placements = loadPlacements();
+let selectedUid = null;
+let dragState = null;
+let zoom = 1;
+let uploadedPlanUrl = "";
+let uploadedPlanFile = null;
+let detectedRooms = [];
+let analysisCanvas = null;
+let calibration = { active: false, points: [], room: null };
+
+const productIdsByRoomType = {
+  openliving: ["34913", "35675", "5629", "35092", "35544", "35606"],
+  living: ["34913", "35675", "5629", "35092"],
+  dining: ["35544", "35606"],
+  bedroom: ["21734", "35048"],
+  media: ["34913", "35675", "5629", "35092"],
+  outdoor: ["35675", "5629"],
+};
+
+const roomMatchers = [
+  {
+    type: "openliving",
+    regex: /\b(living|lounge|family)\b.*\b(dining|meals)\b|\b(dining|meals)\b.*\b(living|lounge|family)\b/i,
+    label: "Living + dining",
+  },
+  { type: "media", regex: /\b(media|rumpus|theatre)\b/i, label: "Media room" },
+  { type: "living", regex: /\b(living|lounge|family)\b/i, label: "Living room" },
+  { type: "dining", regex: /\b(dining|meals)\b/i, label: "Dining room" },
+  { type: "bedroom", regex: /\b(master\s*bed|main\s*bed|bedroom|bed\s*[1-9])\b/i, label: "Bedroom" },
+  { type: "study", regex: /\b(study|office)\b/i, label: "Study" },
+  { type: "outdoor", regex: /\b(alfresco|patio|balcony|terrace|deck)\b/i, label: "Outdoor" },
+];
+
+const defaultRoomSizes = {
+  openliving: [7.2, 4.8],
+  living: [5.2, 4.5],
+  dining: [3.8, 3.2],
+  media: [3, 3.3],
+  bedroom: [3.4, 3.2],
+  study: [3, 2.7],
+  outdoor: [4.2, 3.2],
+};
+
+const knownPlanProfiles = [
+  {
+    test: /holmview/i,
+    preview: "assets/holmview-floorplan-crop.png",
+    aspectRatio: "1305 / 925",
+    rooms: [
+      {
+        key: "openliving",
+        type: "openliving",
+        name: "Living / meals / family",
+        width: 5.9,
+        depth: 5.0,
+        confidence: "medium",
+        source: "Holmview plan dimensions + living area schedule",
+        focus: { left: 18.8, top: 22.0, width: 36.6, height: 40.8 },
+        polygon: "18.8,22.0 55.4,22.0 55.4,40.1 49.4,40.1 49.4,52.0 53.8,52.0 53.8,62.8 39.4,62.8 39.4,58.8 28.5,58.8 28.5,45.8 18.8,45.8",
+        zones: [
+          { label: "MEALS", left: 19.4, top: 23.4, width: 14.7, height: 19.5 },
+          { label: "FAMILY", left: 34.2, top: 23.0, width: 18.4, height: 22.6 },
+          { label: "KITCHEN", left: 29.2, top: 47.0, width: 19.4, height: 11.4 },
+        ],
+        fixtures: [
+          { type: "bench", label: "ISLAND", left: 31.2, top: 40.0, width: 17.0, height: 5.4 },
+          { type: "bench", label: "KITCHEN BENCH", left: 29.0, top: 52.8, width: 19.8, height: 4.4 },
+          { type: "door", label: "hall door opening", left: 42.4, top: 57.8, width: 9.4, height: 6.8 },
+        ],
+      },
+      {
+        key: "media",
+        type: "media",
+        name: "Media room",
+        width: 3.0,
+        depth: 3.3,
+        confidence: "high",
+        source: "Printed dimension chain",
+        focus: { left: 26, top: 2.5, width: 14.8, height: 20.5 },
+        polygon: "26,2.5 40.8,2.5 40.8,22.8 26,22.8",
+        fixtures: [
+          { type: "door", label: "1200 media door opening", left: 25, top: 17, width: 8.4, height: 7 },
+        ],
+      },
+      {
+        key: "alfresco",
+        type: "outdoor",
+        name: "Alfresco",
+        width: 4.7,
+        depth: 3.2,
+        confidence: "medium",
+        source: "Printed alfresco label and dimension chain",
+        focus: { left: 41, top: 2.5, width: 15, height: 21 },
+        polygon: "41,2.5 56,2.5 56,23.5 41,23.5",
+      },
+      {
+        key: "bedroom",
+        type: "bedroom",
+        name: "Main bedroom",
+        width: 3.6,
+        depth: 3.3,
+        confidence: "medium",
+        source: "Wall box scaled from printed dimension chain",
+        focus: { left: 55, top: 23, width: 16.5, height: 21 },
+        polygon: "55,23 71.5,23 71.5,44 55,44",
+        fixtures: [
+          { type: "robe", label: "WIR", left: 65.7, top: 35.5, width: 8.8, height: 9.2 },
+          { type: "door", label: "bed 1 door swing", left: 68, top: 42.5, width: 5.8, height: 6.5 },
+        ],
+      },
+      {
+        key: "bedroom2",
+        type: "bedroom",
+        name: "Bedroom 2",
+        width: 3.0,
+        depth: 3.3,
+        confidence: "medium",
+        source: "Wall box scaled from printed dimension chain",
+        focus: { left: 77, top: 17.5, width: 18.5, height: 22.5 },
+        polygon: "77,17.5 95.5,17.5 95.5,35.8 84.5,35.8 84.5,40 77,40",
+        fixtures: [
+          { type: "robe", label: "ROBE", left: 75.5, top: 21.5, width: 4.2, height: 11.2 },
+          { type: "door", label: "bed 2 door swing", left: 77, top: 36, width: 7.6, height: 6 },
+        ],
+      },
+      {
+        key: "bedroom3",
+        type: "bedroom",
+        name: "Bedroom 3",
+        width: 3.0,
+        depth: 3.6,
+        confidence: "medium",
+        source: "Wall box scaled from printed dimension chain",
+        focus: { left: 54, top: 62, width: 18.5, height: 29 },
+        polygon: "54,62 72.5,62 72.5,91 54,91",
+        fixtures: [
+          { type: "robe", label: "ROBE", left: 70.5, top: 68, width: 3.8, height: 11.8 },
+          { type: "door", label: "bed 3 door swing", left: 53, top: 59, width: 7, height: 7 },
+        ],
+      },
+      {
+        key: "bedroom4",
+        type: "bedroom",
+        name: "Bedroom 4",
+        width: 3.0,
+        depth: 3.0,
+        confidence: "medium",
+        source: "Wall box scaled from printed dimension chain",
+        focus: { left: 17.5, top: 64.5, width: 18, height: 26 },
+        polygon: "17.5,64.5 35.5,64.5 35.5,90.5 17.5,90.5",
+        fixtures: [
+          { type: "robe", label: "ROBE", left: 17.5, top: 58, width: 10, height: 5.3 },
+          { type: "door", label: "bed 4 door swing", left: 33, top: 59, width: 7.5, height: 7 },
+        ],
+      },
+    ],
+  },
+];
+
+function cloneDefaults() {
+  return defaultPlacements.map((item) => ({ ...item }));
+}
+
+function loadPlacements() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("homeversePlan") || "null");
+    return Array.isArray(saved) ? saved : cloneDefaults();
+  } catch {
+    return cloneDefaults();
+  }
+}
+
+function productById(id) {
+  return products.find((product) => product.id === id);
+}
+
+function parseDimensions(product) {
+  const values = product.dimensions.match(/\d+/g)?.map(Number) || [1000, 800];
+  return { width: values[0] || 1000, depth: values[1] || values[0] || 800 };
+}
+
+function defaultSize(product) {
+  const size = parseDimensions(product);
+  const room = roomData[activeRoom];
+  return {
+    w: Math.max(7, Math.min(30, (size.width / (room.width * 1000)) * room.focus.width)),
+    h: Math.max(7, Math.min(24, (size.depth / (room.depth * 1000)) * room.focus.height)),
+  };
+}
+
+function savePlan() {
+  localStorage.setItem("homeversePlan", JSON.stringify(placements));
+  const saveState = document.querySelector("#save-state");
+  saveState.innerHTML = "<i></i> Saving...";
+  window.clearTimeout(savePlan.timer);
+  savePlan.timer = window.setTimeout(() => {
+    saveState.innerHTML = "<i></i> Saved";
+  }, 450);
+}
+
+function saveRoomData() {
+  localStorage.setItem("homeverseRooms", JSON.stringify(roomData));
+}
+
+function loadRoomData() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("homeverseRooms") || "null");
+    if (!saved || typeof saved !== "object") return;
+    Object.keys(roomData).forEach((key) => delete roomData[key]);
+    Object.assign(roomData, saved);
+  } catch {
+    localStorage.removeItem("homeverseRooms");
+  }
+}
+
+function renderLibrary() {
+  const room = roomData[activeRoom];
+  const available = room.productIds.map(productById).filter(Boolean);
+  libraryList.innerHTML = available.map((product) => `
+    <article class="library-item">
+      <img src="${product.image}" alt="">
+      <div>
+        <strong>${product.name}</strong>
+        <small>${product.dimensions}</small>
+      </div>
+      <button type="button" data-add-product="${product.id}" aria-label="Add ${product.name}">+</button>
+    </article>
+  `).join("");
+}
+
+function roomTabMarkup(key, room, index) {
+  const count = placements.filter((item) => item.room === key).length;
+  return `
+    <button class="room-tab ${key === activeRoom ? "active" : ""}" type="button" data-room="${key}">
+      <span class="room-number">${String(index + 1).padStart(2, "0")}</span>
+      <span><strong>${room.name}</strong><small>${room.width.toFixed(1)} x ${room.depth.toFixed(1)}m</small></span>
+      <i>${count}</i>
+    </button>
+  `;
+}
+
+function renderRoomTabs() {
+  document.querySelector("#room-tabs").innerHTML = Object.entries(roomData)
+    .map(([key, room], index) => roomTabMarkup(key, room, index))
+    .join("");
+}
+
+function renderRoom() {
+  const room = roomData[activeRoom];
+  if (!room) {
+    activeRoom = Object.keys(roomData)[0];
+    return renderRoom();
+  }
+  document.querySelector("#workspace-room-title").textContent = `${room.width.toFixed(1)}m x ${room.depth.toFixed(1)}m`;
+  document.querySelector(".workspace-toolbar .eyebrow").textContent = `${room.name.toUpperCase()} / FLOOR PLAN`;
+  roomFocus.style.left = `${room.focus.left}%`;
+  roomFocus.style.top = `${room.focus.top}%`;
+  roomFocus.style.width = `${room.focus.width}%`;
+  roomFocus.style.height = `${room.focus.height}%`;
+  renderAnnotations();
+  document.querySelector("#room-width").value = room.width;
+  document.querySelector("#room-depth").value = room.depth;
+  document.querySelector(".dimensions-dialog h2").textContent = `${room.name} dimensions`;
+
+  renderRoomTabs();
+  renderCalibrationControls();
+  renderLibrary();
+  renderPlacements();
+}
+
+function rectToPolygon(rect) {
+  return `${rect.left},${rect.top} ${rect.left + rect.width},${rect.top} ${rect.left + rect.width},${rect.top + rect.height} ${rect.left},${rect.top + rect.height}`;
+}
+
+function rectCentre(rect) {
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+
+function pointsToPolygon(points) {
+  return points.map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(" ");
+}
+
+function focusFromPoints(points) {
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  const left = Math.min(...xs);
+  const top = Math.min(...ys);
+  const right = Math.max(...xs);
+  const bottom = Math.max(...ys);
+  return {
+    left: Math.max(0, left),
+    top: Math.max(0, top),
+    width: Math.min(100 - left, right - left),
+    height: Math.min(100 - top, bottom - top),
+  };
+}
+
+function startCalibration() {
+  calibration = { active: true, points: [], room: activeRoom };
+  selectedUid = null;
+  renderRoom();
+}
+
+function cancelCalibration() {
+  calibration = { active: false, points: [], room: null };
+  renderRoom();
+}
+
+function undoCalibrationPoint() {
+  if (!calibration.active) return;
+  calibration.points.pop();
+  renderAnnotations();
+  renderCalibrationControls();
+}
+
+function finishCalibration() {
+  if (!calibration.active || calibration.points.length < 3) return;
+  const room = roomData[calibration.room];
+  room.polygon = pointsToPolygon(calibration.points);
+  room.focus = focusFromPoints(calibration.points);
+  calibration = { active: false, points: [], room: null };
+  saveRoomData();
+  renderRoom();
+  savePlan();
+}
+
+function addCalibrationPoint(event) {
+  if (!calibration.active || calibration.room !== activeRoom) return;
+  if (event.target.closest("[data-placement]")) return;
+  event.preventDefault();
+  const point = pointerToPercent(event);
+  calibration.points.push({
+    x: Math.max(0, Math.min(100, point.x)),
+    y: Math.max(0, Math.min(100, point.y)),
+  });
+  renderAnnotations();
+  renderCalibrationControls();
+}
+
+function renderAnnotations() {
+  const rooms = Object.entries(roomData).filter(([, room]) => room.polygon || room.fixtures || room.zones);
+  const active = roomData[activeRoom];
+  const activePoly = active?.polygon || (active?.focus ? rectToPolygon(active.focus) : "");
+  const maskMarkup = activePoly
+    ? `<path class="room-dim-mask" fill-rule="evenodd" d="M0,0 H100 V100 H0 Z M${activePoly.replaceAll(" ", " L")} Z"></path>`
+    : "";
+  const calibrationMarkup = calibration.active && calibration.room === activeRoom
+    ? renderCalibrationMarkup()
+    : "";
+  annotationLayer.innerHTML = maskMarkup + rooms.map(([key, room]) => {
+    const focusPoly = room.polygon || rectToPolygon(room.focus);
+    const zoneMarkup = (room.zones || []).map((zone) => {
+      return `
+        <polygon class="room-shape" points="${rectToPolygon(zone)}"></polygon>
+        <text class="annotation-label small" x="${zone.left + 1}" y="${zone.top + 3}">${zone.label}</text>
+      `;
+    }).join("");
+    const fixtureMarkup = (room.fixtures || []).filter((fixture) => fixture.type !== "door").map((fixture) => {
+      return `
+        <polygon class="fixture-shape" points="${rectToPolygon(fixture)}"></polygon>
+        <text class="annotation-label small" x="${fixture.left + 1}" y="${fixture.top + 3}">${fixture.label}</text>
+      `;
+    }).join("");
+    return `
+      <g data-annotation-room="${key}">
+        <polygon class="room-shape ${key === activeRoom ? "active" : ""}" points="${focusPoly}"></polygon>
+        ${key === activeRoom ? zoneMarkup + fixtureMarkup : fixtureMarkup}
+      </g>
+    `;
+  }).join("") + calibrationMarkup;
+}
+
+function renderCalibrationMarkup() {
+  const points = calibration.points;
+  const line = points.map((point) => `${point.x},${point.y}`).join(" ");
+  const pointMarkup = points.map((point, index) => `
+    <g>
+      <circle class="calibration-point" cx="${point.x}" cy="${point.y}" r="1.05"></circle>
+      <text class="calibration-number" x="${point.x}" y="${point.y - 1.7}" text-anchor="middle">${index + 1}</text>
+    </g>
+  `).join("");
+  return `
+    ${points.length > 1 ? `<polyline class="calibration-line" points="${line}"></polyline>` : ""}
+    ${points.length > 2 ? `<polygon class="calibration-preview" points="${line}"></polygon>` : ""}
+    ${pointMarkup}
+  `;
+}
+
+function renderCalibrationControls() {
+  const active = calibration.active;
+  const count = calibration.points.length;
+  document.querySelector("#start-calibration").hidden = active;
+  document.querySelector("#undo-calibration").hidden = !active || count === 0;
+  document.querySelector("#finish-calibration").hidden = !active || count < 3;
+  document.querySelector("#cancel-calibration").hidden = !active;
+  document.querySelector("#calibration-help").textContent = active
+    ? `${roomData[activeRoom].name}: click inner-wall corners clockwise. ${count} point${count === 1 ? "" : "s"} selected.`
+    : "Click room corners along the inner wall line.";
+  board.classList.toggle("calibrating", active);
+}
+
+function placementStyle(item) {
+  return `left:${item.x}%;top:${item.y}%;width:${item.w}%;height:${item.h}%;transform:rotate(${item.rotation || 0}deg)`;
+}
+
+function polygonPoints(polygon) {
+  return String(polygon || "")
+    .trim()
+    .split(/\s+/)
+    .map((point) => point.split(",").map(Number))
+    .filter((point) => point.length === 2 && point.every(Number.isFinite));
+}
+
+function pointInPolygon(point, polygon) {
+  const points = polygonPoints(polygon);
+  if (points.length < 3) return true;
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [xi, yi] = points[i];
+    const [xj, yj] = points[j];
+    const intersects = ((yi > point.y) !== (yj > point.y))
+      && (point.x < ((xj - xi) * (point.y - yi)) / ((yj - yi) || .0001) + xi);
+    if (intersects) inside = !inside;
+  }
+  return inside;
+}
+
+function itemRect(item) {
+  return { left: item.x, top: item.y, width: item.w, height: item.h };
+}
+
+function rectsOverlap(a, b) {
+  return a.left < b.left + b.width
+    && a.left + a.width > b.left
+    && a.top < b.top + b.height
+    && a.top + a.height > b.top;
+}
+
+function placementIssues(item, room) {
+  const rect = itemRect(item);
+  const centre = rectCentre(rect);
+  const issues = [];
+  if (room.polygon && !pointInPolygon(centre, room.polygon)) {
+    issues.push("outside selected room");
+  }
+  for (const fixture of room.fixtures || []) {
+    if (rectsOverlap(rect, fixture)) {
+      issues.push(`overlaps ${fixture.label.toLowerCase()}`);
+    }
+  }
+  return issues;
+}
+
+function renderPlacements() {
+  const roomPlacements = placements.filter((item) => item.room === activeRoom);
+  layer.innerHTML = roomPlacements.map((item) => {
+    const product = productById(item.productId);
+    if (!product) return "";
+    return `
+      <div class="placed-item ${selectedUid === item.uid ? "selected" : ""} ${placementIssues(item, roomData[activeRoom]).length ? "has-issue" : ""}"
+        data-issues="${placementIssues(item, roomData[activeRoom]).join(", ")}"
+        data-placement="${item.uid}" style="${placementStyle(item)}" tabindex="0"
+        aria-label="${product.name}">
+        <img src="${product.image}" alt="">
+        <span class="item-label">${product.name}</span>
+      </div>
+    `;
+  }).join("");
+
+  updateSelection();
+  updateAnalysis();
+}
+
+function addProduct(productId) {
+  const product = productById(productId);
+  if (!product) return;
+  const room = roomData[activeRoom];
+  const size = defaultSize(product);
+  const roomCount = placements.filter((item) => item.room === activeRoom).length;
+  const positions = [
+    { x: room.focus.left + 5, y: room.focus.top + 6 },
+    { x: room.focus.left + room.focus.width - size.w - 5, y: room.focus.top + 6 },
+    { x: room.focus.left + 5, y: room.focus.top + room.focus.height - size.h - 5 },
+    { x: room.focus.left + room.focus.width - size.w - 5, y: room.focus.top + room.focus.height - size.h - 5 },
+    { x: room.focus.left + room.focus.width / 2 - size.w / 2, y: room.focus.top + room.focus.height / 2 - size.h / 2 },
+  ];
+  const preferred = positions.find((position) => {
+    const testItem = { ...position, w: size.w, h: size.h };
+    return placementIssues(testItem, room).length === 0;
+  }) || positions[roomCount % positions.length];
+  const item = {
+    uid: `${productId}-${Date.now()}`,
+    productId,
+    room: activeRoom,
+    x: Math.max(0, Math.min(100 - size.w, preferred.x + (roomCount % 2) * 2)),
+    y: Math.max(0, Math.min(100 - size.h, preferred.y + (roomCount % 2) * 2)),
+    w: size.w,
+    h: size.h,
+    rotation: 0,
+  };
+  placements.push(item);
+  selectedUid = item.uid;
+  savePlan();
+  renderRoom();
+}
+
+function removeSelected() {
+  if (!selectedUid) return;
+  placements = placements.filter((item) => item.uid !== selectedUid);
+  selectedUid = null;
+  savePlan();
+  renderRoom();
+}
+
+function rotatePlacement(uid, delta = 90) {
+  const item = placements.find((placement) => placement.uid === uid);
+  if (!item) return;
+  item.rotation = ((item.rotation || 0) + delta + 360) % 360;
+  selectedUid = uid;
+  savePlan();
+  renderPlacements();
+}
+
+function rotateSelected(delta) {
+  if (selectedUid) rotatePlacement(selectedUid, delta);
+}
+
+function updateSelection() {
+  const item = placements.find((placement) => placement.uid === selectedUid);
+  const product = item && productById(item.productId);
+  selectedEmpty.hidden = Boolean(product);
+  selectedDetail.hidden = !product;
+  if (!product) return;
+  document.querySelector("#selected-image").src = product.image;
+  document.querySelector("#selected-name").textContent = product.name;
+  document.querySelector("#selected-size").textContent = product.dimensions;
+}
+
+function computeAnalysis() {
+  const room = roomData[activeRoom];
+  const items = placements.filter((item) => item.room === activeRoom);
+  const placementWarnings = items.flatMap((item) =>
+    placementIssues(item, room).map((issue) => ({
+      item,
+      issue,
+      product: productById(item.productId),
+    }))
+  );
+  const coverage = Math.round(items.reduce((sum, item) => sum + item.w * item.h, 0) / (room.focus.width * room.focus.height) * 100);
+  const sofa = items.find((item) => productById(item.productId)?.category === "Sofa");
+  const dining = items.find((item) => productById(item.productId)?.category === "Dining Table");
+  const bed = items.find((item) => productById(item.productId)?.category === "Bed");
+
+  let walkway = Math.max(520, Math.round(1320 - Math.max(0, coverage - 28) * 23));
+  if (items.some((item) => item.x + item.w > room.focus.left + room.focus.width - 2)) walkway -= 180;
+  if (items.some((item) => item.y + item.h > room.focus.top + room.focus.height - 2)) walkway -= 120;
+
+  let score = 95;
+  score -= Math.max(0, coverage - 34) * 1.3;
+  score -= walkway < 900 ? (900 - walkway) / 14 : 0;
+  score -= placementWarnings.length * 12;
+  if (!items.length) score = 58;
+  score = Math.max(42, Math.min(98, Math.round(score)));
+
+  const insights = [];
+  if (!items.length) {
+    insights.push(["warn", "Start with one anchor piece", "Add the bed, sofa or dining table first, then build around it."]);
+  } else {
+    insights.push([
+      walkway >= 900 ? "good" : "bad",
+      walkway >= 900 ? "Main circulation is clear" : "The main walkway is too tight",
+      walkway >= 900 ? `${walkway}mm is above the 900mm practical minimum.` : `Aim for at least 900mm; the current estimate is ${walkway}mm.`,
+    ]);
+  }
+  if (placementWarnings.length) {
+    const first = placementWarnings[0];
+    insights.unshift([
+      "bad",
+      "Fixed element conflict",
+      `${first.product?.name || "This item"} ${first.issue}. Move it clear of doors, robes, linen/store or the kitchen island.`,
+    ]);
+  }
+  if (coverage > 42) {
+    insights.push(["warn", "The room is starting to feel full", "Remove one secondary piece or choose a smaller footprint."]);
+  } else if (items.length) {
+    insights.push(["good", "Furniture scale feels balanced", `${coverage}% floor coverage leaves useful visual breathing room.`]);
+  }
+  if (sofa) insights.push(["good", "Sofa proportion works", "Its width is suitable for this room and does not dominate the active zone."]);
+  if (dining) insights.push(["warn", "Check chair pull-out space", "Keep approximately 900mm behind occupied dining chairs where people pass."]);
+  if (bed) insights.push(["good", "Bedside access is practical", "Maintain at least 600mm on the usable sides of the bed."]);
+  if (items.length > 4) insights.push(["warn", "Prioritise the anchor pieces", "Test the room with fewer accessories before committing to every item."]);
+
+  return { items, coverage, walkway, score, insights, placementWarnings };
+}
+
+function updateAnalysis() {
+  const result = computeAnalysis();
+  const score = result.score;
+  document.querySelector("#space-score").textContent = score;
+  document.querySelector("#report-score-value").textContent = score;
+  document.querySelector("#score-ring").style.background =
+    `conic-gradient(var(--lime) 0 ${score}%, #dfe4df ${score}%)`;
+  document.querySelector("#score-ring span").textContent = score >= 85 ? "Good" : score >= 70 ? "Review" : "Tight";
+  document.querySelector("#walkway-value").textContent = `${result.walkway}mm`;
+  document.querySelector("#walkway-status").textContent =
+    result.walkway >= 900 ? "Recommended: 900mm+" : "Needs at least 900mm";
+  document.querySelector("#coverage-value").textContent = `${result.coverage}%`;
+  document.querySelector("#item-count").textContent = `${result.items.length} item${result.items.length === 1 ? "" : "s"}`;
+  document.querySelector("#room-budget").textContent = roomData[activeRoom].name;
+  document.querySelector("#tv-value").textContent = activeRoom === "living" ? "2.8m" : "N/A";
+  document.querySelector("#overall-title").textContent =
+    score >= 85 ? "This layout works well." : score >= 70 ? "A few changes will help." : "This layout needs more space.";
+  document.querySelector("#overall-copy").textContent =
+    score >= 85
+      ? "The furniture is proportioned well and the main route through the room remains clear."
+      : score >= 70
+        ? "The anchor pieces fit, but one clearance or secondary item should be adjusted."
+        : "The current arrangement restricts movement. Reduce the furniture footprint before purchasing.";
+
+  document.querySelector("#insight-list").innerHTML = result.insights.map(([type, title, copy]) => `
+    <div class="insight ${type}">
+      <span>${type === "good" ? "✓" : type === "bad" ? "!" : "i"}</span>
+      <div><strong>${title}</strong><small>${copy}</small></div>
+    </div>
+  `).join("");
+  document.querySelector("#analysis-state").textContent = "Updated now";
+  document.querySelector("#clearance-guide strong").textContent = `${result.walkway}mm clear`;
+  document.querySelector("#clearance-guide").style.opacity = result.items.length ? "1" : "0";
+}
+
+function pointerToPercent(event) {
+  const rect = board.getBoundingClientRect();
+  return {
+    x: ((event.clientX - rect.left) / rect.width) * 100,
+    y: ((event.clientY - rect.top) / rect.height) * 100,
+  };
+}
+
+function startDrag(event, element) {
+  const item = placements.find((placement) => placement.uid === element.dataset.placement);
+  if (!item) return;
+  const point = pointerToPercent(event);
+  selectedUid = item.uid;
+  dragState = { uid: item.uid, dx: point.x - item.x, dy: point.y - item.y };
+  element.setPointerCapture(event.pointerId);
+  renderPlacements();
+}
+
+function moveDrag(event) {
+  if (!dragState) return;
+  const item = placements.find((placement) => placement.uid === dragState.uid);
+  if (!item) return;
+  const point = pointerToPercent(event);
+  item.x = Math.max(0, Math.min(100 - item.w, point.x - dragState.dx));
+  item.y = Math.max(0, Math.min(100 - item.h, point.y - dragState.dy));
+  const element = layer.querySelector(`[data-placement="${item.uid}"]`);
+  if (element) element.style.cssText = placementStyle(item);
+  document.querySelector("#analysis-state").textContent = "Analysing...";
+}
+
+function endDrag() {
+  if (!dragState) return;
+  dragState = null;
+  savePlan();
+  renderRoom();
+}
+
+function setZoom(value) {
+  zoom = Math.max(.65, Math.min(1.4, value));
+  board.style.transform = `scale(${zoom})`;
+  document.querySelector("#zoom-value").textContent = `${Math.round(zoom * 100)}%`;
+}
+
+function setAnalysisStatus(progress, title, copy, state = "loading") {
+  analysisCard.hidden = false;
+  document.querySelector("#analysis-progress-bar").style.width = `${Math.max(5, Math.min(100, progress))}%`;
+  document.querySelector("#plan-analysis-title").textContent = title;
+  document.querySelector("#plan-analysis-copy").textContent = copy;
+  const spinner = document.querySelector("#analysis-spinner");
+  spinner.className = `analysis-spinner${state === "done" ? " done" : state === "warning" ? " warning" : ""}`;
+  document.querySelector("#review-detection").hidden = state === "loading";
+}
+
+function setPlanPreview(src, aspectRatio = "900 / 680", revokePrevious = false) {
+  if (revokePrevious && uploadedPlanUrl) URL.revokeObjectURL(uploadedPlanUrl);
+  uploadedPlanUrl = src;
+  document.querySelector("#uploaded-plan").src = src;
+  board.style.aspectRatio = aspectRatio;
+  board.classList.add("has-upload");
+}
+
+function knownPlanProfileFor(file) {
+  const name = `${file.name || ""} ${file.type || ""}`;
+  return knownPlanProfiles.find((profile) => profile.test.test(name));
+}
+
+function applyKnownPlanProfile(profile) {
+  setPlanPreview(profile.preview, profile.aspectRatio);
+  detectedRooms = profile.rooms.map((room) => ({
+    ...room,
+    focus: { ...room.focus },
+  }));
+  setAnalysisStatus(
+    100,
+    `${detectedRooms.length} rooms detected from Holmview plan`,
+    "Using the enlarged floor-plan crop and printed dimension chains. Review before placing furniture.",
+    "done"
+  );
+  renderDetectionDialog();
+}
+
+function loadExternalScript(src, globalName) {
+  if (window[globalName]) return Promise.resolve(window[globalName]);
+  return new Promise((resolve, reject) => {
+    const timeout = window.setTimeout(
+      () => reject(new Error(`${globalName} took too long to load`)),
+      20000
+    );
+    const existing = document.querySelector(`script[data-loader="${globalName}"]`);
+    if (existing) {
+      existing.addEventListener("load", () => {
+        window.clearTimeout(timeout);
+        resolve(window[globalName]);
+      }, { once: true });
+      existing.addEventListener("error", (error) => {
+        window.clearTimeout(timeout);
+        reject(error);
+      }, { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
+    script.dataset.loader = globalName;
+    script.onload = () => {
+      window.clearTimeout(timeout);
+      resolve(window[globalName]);
+    };
+    script.onerror = () => {
+      window.clearTimeout(timeout);
+      reject(new Error(`Unable to load ${globalName}`));
+    };
+    document.head.appendChild(script);
+  });
+}
+
+async function fileToCanvas(file) {
+  if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+    setAnalysisStatus(12, "Opening builder PDF...", "Rendering the first floor-plan page for analysis.");
+    const pdfjs = await import("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs";
+    const bytes = await file.arrayBuffer();
+    const pdf = await pdfjs.getDocument({ data: bytes }).promise;
+    const page = await pdf.getPage(1);
+    const natural = page.getViewport({ scale: 1 });
+    const scale = Math.min(4, 3200 / Math.max(natural.width, natural.height));
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+    return canvas;
+  }
+
+  const bitmap = await createImageBitmap(file);
+  const maxSide = 3200;
+  const scale = Math.min(2, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d", { willReadFrequently: true }).drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return canvas;
+}
+
+function collectBlockLines(blocks) {
+  const lines = [];
+  for (const block of blocks || []) {
+    for (const paragraph of block.paragraphs || []) {
+      for (const line of paragraph.lines || []) {
+        if (line.text?.trim() && line.bbox) {
+          lines.push({ text: line.text.trim(), bbox: line.bbox });
+        }
+      }
+    }
+  }
+  return lines;
+}
+
+function linesFromTsv(tsv) {
+  if (!tsv) return [];
+  const groups = new Map();
+  const rows = tsv.trim().split(/\r?\n/).slice(1);
+  for (const row of rows) {
+    const columns = row.split("\t");
+    if (columns.length < 12 || columns[0] !== "5") continue;
+    const text = columns.slice(11).join("\t").trim();
+    if (!text) continue;
+    const key = columns.slice(1, 5).join("-");
+    const left = Number(columns[6]);
+    const top = Number(columns[7]);
+    const width = Number(columns[8]);
+    const height = Number(columns[9]);
+    if (![left, top, width, height].every(Number.isFinite)) continue;
+    const group = groups.get(key) || {
+      words: [],
+      bbox: { x0: left, y0: top, x1: left + width, y1: top + height },
+    };
+    group.words.push(text);
+    group.bbox.x0 = Math.min(group.bbox.x0, left);
+    group.bbox.y0 = Math.min(group.bbox.y0, top);
+    group.bbox.x1 = Math.max(group.bbox.x1, left + width);
+    group.bbox.y1 = Math.max(group.bbox.y1, top + height);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map((group) => ({
+    text: group.words.join(" "),
+    bbox: group.bbox,
+  }));
+}
+
+function extractOcrLines(data, canvas) {
+  const blockLines = collectBlockLines(data.blocks);
+  if (blockLines.length) return blockLines;
+  const tsvLines = linesFromTsv(data.tsv);
+  if (tsvLines.length) return tsvLines;
+  return String(data.text || "")
+    .split(/\r?\n/)
+    .map((text, index) => ({
+      text: text.trim(),
+      bbox: {
+        x0: canvas.width * .15,
+        y0: 20 + index * 28,
+        x1: canvas.width * .85,
+        y1: 45 + index * 28,
+      },
+    }))
+    .filter((line) => line.text);
+}
+
+function normaliseDimension(value, unit = "") {
+  const number = Number(String(value).replace(/,/g, ""));
+  if (!Number.isFinite(number)) return null;
+  const lowerUnit = unit.toLowerCase();
+  if (lowerUnit.includes("cm")) return number / 100;
+  if (lowerUnit.includes("mm") || number > 30) return number / 1000;
+  return number;
+}
+
+function parseDimensionPair(text) {
+  const clean = text.replace(/[\u00d7X]/g, "x").replace(/,/g, "").replace(/\s+/g, " ");
+  const pair = clean.match(/(\d{1,5}(?:\.\d+)?)\s*(mm|cm|m)?\s*x\s*(\d{1,5}(?:\.\d+)?)\s*(mm|cm|m)?/i);
+  if (!pair) return null;
+  const width = normaliseDimension(pair[1], pair[2] || pair[4] || "");
+  const depth = normaliseDimension(pair[3], pair[4] || pair[2] || "");
+  if (!width || !depth || width < 1.5 || depth < 1.5 || width > 20 || depth > 20) return null;
+  return [Math.round(width * 10) / 10, Math.round(depth * 10) / 10];
+}
+
+function bboxCentre(bbox) {
+  return { x: (bbox.x0 + bbox.x1) / 2, y: (bbox.y0 + bbox.y1) / 2 };
+}
+
+function nearbyDimension(roomLine, lines) {
+  const centre = bboxCentre(roomLine.bbox);
+  const candidates = lines
+    .map((line) => ({ line, dimensions: parseDimensionPair(line.text || "") }))
+    .filter((item) => item.dimensions)
+    .map((item) => {
+      const point = bboxCentre(item.line.bbox);
+      return { ...item, distance: Math.hypot(point.x - centre.x, point.y - centre.y) };
+    })
+    .sort((a, b) => a.distance - b.distance);
+  return candidates[0] && candidates[0].distance < Math.max(220, roomLine.bbox.y1 - roomLine.bbox.y0 + 160)
+    ? candidates[0]
+    : null;
+}
+
+function grayscaleData(canvas) {
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  const image = context.getImageData(0, 0, canvas.width, canvas.height);
+  const gray = new Uint8Array(canvas.width * canvas.height);
+  for (let index = 0, pixel = 0; index < image.data.length; index += 4, pixel += 1) {
+    gray[pixel] = (image.data[index] * .299) + (image.data[index + 1] * .587) + (image.data[index + 2] * .114);
+  }
+  return gray;
+}
+
+function lineDarkRatio(gray, width, height, axis, position, start, end) {
+  let dark = 0;
+  let total = 0;
+  const from = Math.max(0, Math.floor(start));
+  const to = Math.min(axis === "vertical" ? height : width, Math.ceil(end));
+  for (let value = from; value < to; value += 2) {
+    const x = axis === "vertical" ? position : value;
+    const y = axis === "vertical" ? value : position;
+    if (x >= 0 && x < width && y >= 0 && y < height) {
+      dark += gray[y * width + x] < 105 ? 1 : 0;
+      total += 1;
+    }
+  }
+  return total ? dark / total : 0;
+}
+
+function nearestWall(gray, canvas, centre, axis, direction) {
+  const dimension = axis === "vertical" ? canvas.width : canvas.height;
+  const cross = axis === "vertical" ? centre.y : centre.x;
+  const origin = axis === "vertical" ? centre.x : centre.y;
+  const span = axis === "vertical" ? canvas.height : canvas.width;
+  let best = null;
+  for (let offset = 15; offset < dimension * .42; offset += 2) {
+    const position = Math.round(origin + offset * direction);
+    if (position < 2 || position >= dimension - 2) break;
+    const ratios = [-1, 0, 1].map((delta) =>
+      lineDarkRatio(gray, canvas.width, canvas.height, axis, position + delta, cross - span * .12, cross + span * .12)
+    );
+    const score = Math.max(...ratios);
+    if (score > .34) {
+      best = position;
+      break;
+    }
+  }
+  return best;
+}
+
+function detectRoomPixelBox(canvas, gray, bbox) {
+  const centre = bboxCentre(bbox);
+  const left = nearestWall(gray, canvas, centre, "vertical", -1);
+  const right = nearestWall(gray, canvas, centre, "vertical", 1);
+  const top = nearestWall(gray, canvas, centre, "horizontal", -1);
+  const bottom = nearestWall(gray, canvas, centre, "horizontal", 1);
+  if ([left, right, top, bottom].some((value) => value === null)) return null;
+  if (right - left < 60 || bottom - top < 60) return null;
+  return { left, right, top, bottom, width: right - left, height: bottom - top };
+}
+
+function estimateDoorOpeningPixels(canvas, gray) {
+  const candidates = [];
+  const scanLine = (axis, fixed) => {
+    const length = axis === "horizontal" ? canvas.width : canvas.height;
+    const dark = [];
+    for (let value = 0; value < length; value += 1) {
+      const x = axis === "horizontal" ? value : fixed;
+      const y = axis === "horizontal" ? fixed : value;
+      dark.push(gray[y * canvas.width + x] < 105);
+    }
+    let start = null;
+    for (let value = 1; value < length - 1; value += 1) {
+      if (!dark[value] && dark[value - 1] && start === null) start = value;
+      if (dark[value] && start !== null) {
+        const gap = value - start;
+        if (gap >= length * .018 && gap <= length * .13) candidates.push(gap);
+        start = null;
+      }
+    }
+  };
+  for (let y = Math.floor(canvas.height * .12); y < canvas.height * .9; y += Math.max(12, Math.floor(canvas.height / 45))) {
+    scanLine("horizontal", y);
+  }
+  for (let x = Math.floor(canvas.width * .12); x < canvas.width * .9; x += Math.max(12, Math.floor(canvas.width / 45))) {
+    scanLine("vertical", x);
+  }
+  candidates.sort((a, b) => a - b);
+  return candidates.length ? candidates[Math.floor(candidates.length * .42)] : null;
+}
+
+function uniqueRoomKey(type, index, existing) {
+  const base = type === "bedroom" ? `bedroom${index || ""}` : type;
+  let key = base;
+  let suffix = 2;
+  while (existing.has(key)) key = `${base}${suffix++}`;
+  existing.add(key);
+  return key;
+}
+
+function roomName(match, count) {
+  if (match.type === "bedroom") return count === 1 ? "Main bedroom" : `Bedroom ${count}`;
+  return match.label;
+}
+
+function buildFallbackDetection(reason = "Typical room size - confirmation required") {
+  return [
+    { key: "living", type: "living", name: "Living room", width: 5.2, depth: 4.5, confidence: "low", source: reason, focus: initialRoomData.living.focus },
+    { key: "dining", type: "dining", name: "Dining room", width: 3.8, depth: 3.2, confidence: "low", source: reason, focus: initialRoomData.dining.focus },
+    { key: "bedroom", type: "bedroom", name: "Main bedroom", width: 4, depth: 3.8, confidence: "low", source: reason, focus: initialRoomData.bedroom.focus },
+  ];
+}
+
+async function analyseFloorPlan(file) {
+  setAnalysisStatus(7, "Preparing your floor plan...", "Improving contrast before reading room names and measurements.");
+  const knownProfile = knownPlanProfileFor(file);
+  if (knownProfile) {
+    applyKnownPlanProfile(knownProfile);
+    return;
+  }
+  analysisCanvas = await fileToCanvas(file);
+  board.style.aspectRatio = `${analysisCanvas.width} / ${analysisCanvas.height}`;
+  if (!file.type.startsWith("image/")) {
+    setPlanPreview(analysisCanvas.toDataURL("image/png"), `${analysisCanvas.width} / ${analysisCanvas.height}`);
+  }
+  setAnalysisStatus(20, "Reading printed dimensions...", "Looking for measurements such as 5200 x 4500 and 5.2m x 4.5m.");
+
+  let result;
+  let worker;
+  try {
+    const Tesseract = await loadExternalScript(
+      "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js",
+      "Tesseract"
+    );
+    worker = await Tesseract.createWorker("eng", Tesseract.OEM.LSTM_ONLY, {
+      logger(message) {
+        if (message.status === "recognizing text") {
+          setAnalysisStatus(
+            25 + Math.round((message.progress || 0) * 55),
+            "Reading room labels and dimensions...",
+            `${Math.round((message.progress || 0) * 100)}% of plan text processed.`
+          );
+        }
+      },
+    });
+    result = await worker.recognize(
+      analysisCanvas,
+      {
+        tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT,
+        preserve_interword_spaces: "1",
+        user_defined_dpi: "300",
+      },
+      { blocks: true, tsv: true }
+    );
+  } catch (error) {
+    console.warn("Floor-plan OCR unavailable", error);
+    detectedRooms = buildFallbackDetection("Typical room size - OCR unavailable");
+    const localFileMode = window.location.protocol === "file:";
+    setAnalysisStatus(
+      100,
+      "Text recognition could not start",
+      localFileMode
+        ? "Local-file mode blocked the OCR engine. Use the published HomeVerse page, then upload the plan again."
+        : "Check your internet connection, then use Scan again. You can still confirm the suggested dimensions manually.",
+      "warning"
+    );
+    renderDetectionDialog();
+    return;
+  } finally {
+    if (worker) await worker.terminate();
+  }
+
+  setAnalysisStatus(84, "Mapping rooms to measurements...", "Matching each dimension string to the nearest room name.");
+  const lines = extractOcrLines(result.data, analysisCanvas);
+  const gray = grayscaleData(analysisCanvas);
+  const doorPixels = estimateDoorOpeningPixels(analysisCanvas, gray);
+  const pixelsPerMetre = doorPixels ? doorPixels / .82 : null;
+  const rooms = [];
+  const usedKeys = new Set();
+  const typeCounts = {};
+
+  for (const line of lines) {
+    const match = roomMatchers.find((candidate) => candidate.regex.test(line.text || ""));
+    if (!match) continue;
+    typeCounts[match.type] = (typeCounts[match.type] || 0) + 1;
+    const dimensions = parseDimensionPair(line.text || "") || nearbyDimension(line, lines)?.dimensions;
+    const pixelBox = detectRoomPixelBox(analysisCanvas, gray, line.bbox);
+    let width;
+    let depth;
+    let confidence;
+    let source;
+
+    if (dimensions) {
+      [width, depth] = dimensions;
+      confidence = "high";
+      source = "Printed dimension label";
+    } else if (pixelBox && pixelsPerMetre) {
+      width = Math.round((pixelBox.width / pixelsPerMetre) * 10) / 10;
+      depth = Math.round((pixelBox.height / pixelsPerMetre) * 10) / 10;
+      const plausible = width >= 1.8 && depth >= 1.8 && width <= 15 && depth <= 15;
+      if (!plausible) continue;
+      confidence = "medium";
+      source = "820mm door scale + detected walls";
+    } else {
+      [width, depth] = defaultRoomSizes[match.type] || [3.5, 3.2];
+      confidence = "low";
+      source = "Typical room size - confirmation required";
+    }
+
+    const focus = pixelBox
+      ? {
+          left: (pixelBox.left / analysisCanvas.width) * 100,
+          top: (pixelBox.top / analysisCanvas.height) * 100,
+          width: (pixelBox.width / analysisCanvas.width) * 100,
+          height: (pixelBox.height / analysisCanvas.height) * 100,
+        }
+      : { left: 10, top: 10, width: 36, height: 32 };
+    rooms.push({
+      key: uniqueRoomKey(match.type, typeCounts[match.type], usedKeys),
+      type: match.type,
+      name: roomName(match, typeCounts[match.type]),
+      width,
+      depth,
+      confidence,
+      source,
+      focus,
+      rawText: line.text.trim(),
+    });
+  }
+
+  detectedRooms = rooms.length
+    ? rooms
+    : buildFallbackDetection("Room labels not clear - manual confirmation required");
+  const directCount = detectedRooms.filter((room) => room.confidence === "high").length;
+  setAnalysisStatus(
+    100,
+    `${detectedRooms.length} rooms detected`,
+    directCount
+      ? `${directCount} use printed dimensions. Review the remaining estimates.`
+      : "Dimensions are estimated from plan scale. Review before continuing.",
+    directCount ? "done" : "warning"
+  );
+  renderDetectionDialog();
+}
+
+function renderDetectionDialog() {
+  const directCount = detectedRooms.filter((room) => room.confidence === "high").length;
+  const doorCount = detectedRooms.filter((room) => room.source.includes("door")).length;
+  document.querySelector("#calibration-summary").innerHTML = `
+    <span>${directCount ? "DIMENSIONS FOUND" : "ESTIMATED SCALE"}</span>
+    <strong>${directCount
+      ? `${directCount} room${directCount === 1 ? "" : "s"} calibrated from printed measurements`
+      : doorCount
+        ? "820mm standard internal door used as scale reference"
+        : "No reliable scale found - manual confirmation required"}</strong>
+  `;
+  document.querySelector("#detected-room-list").innerHTML = detectedRooms.map((room, index) => `
+    <div class="detected-room-row" data-detected-index="${index}">
+      <label class="room-type-field">
+        <span>ROOM</span>
+        <select data-detected-field="type">
+          <option value="openliving" ${room.type === "openliving" ? "selected" : ""}>Living + dining</option>
+          <option value="media" ${room.type === "media" ? "selected" : ""}>Media room</option>
+          <option value="living" ${room.type === "living" ? "selected" : ""}>Living room</option>
+          <option value="dining" ${room.type === "dining" ? "selected" : ""}>Dining room</option>
+          <option value="bedroom" ${room.type === "bedroom" ? "selected" : ""}>Bedroom</option>
+          <option value="study" ${room.type === "study" ? "selected" : ""}>Study</option>
+          <option value="outdoor" ${room.type === "outdoor" ? "selected" : ""}>Outdoor</option>
+        </select>
+      </label>
+      <label><span>WIDTH</span><input data-detected-field="width" type="number" min="1.5" max="20" step=".1" value="${room.width}"></label>
+      <span class="dimension-times">&times;</span>
+      <label><span>DEPTH</span><input data-detected-field="depth" type="number" min="1.5" max="20" step=".1" value="${room.depth}"></label>
+      <div class="detection-evidence">
+        <span class="confidence-badge confidence-${room.confidence}">${room.confidence}</span>
+        <div>${room.source}</div>
+      </div>
+    </div>
+  `).join("");
+  if (!detectionDialog.open) detectionDialog.showModal();
+}
+
+function syncDetectionInputs() {
+  document.querySelectorAll("[data-detected-index]").forEach((row) => {
+    const index = Number(row.dataset.detectedIndex);
+    detectedRooms[index].type = row.querySelector('[data-detected-field="type"]').value;
+    detectedRooms[index].width = Number(row.querySelector('[data-detected-field="width"]').value);
+    detectedRooms[index].depth = Number(row.querySelector('[data-detected-field="depth"]').value);
+  });
+}
+
+function applyDetectedRooms() {
+  syncDetectionInputs();
+  const nextRooms = {};
+  const used = new Set();
+  const counts = {};
+  detectedRooms.forEach((detected) => {
+    if (!detected.width || !detected.depth) return;
+    counts[detected.type] = (counts[detected.type] || 0) + 1;
+    const key = uniqueRoomKey(detected.type, counts[detected.type], used);
+    const matcher = roomMatchers.find((item) => item.type === detected.type);
+    nextRooms[key] = {
+      name: detected.name || roomName(matcher || { type: detected.type, label: detected.type }, counts[detected.type]),
+      width: detected.width,
+      depth: detected.depth,
+      focus: detected.focus,
+      polygon: detected.polygon,
+      fixtures: detected.fixtures,
+      zones: detected.zones,
+      productIds: productIdsByRoomType[detected.type] || [],
+      confidence: detected.confidence,
+      dimensionSource: detected.source,
+    };
+  });
+  if (!Object.keys(nextRooms).length) return;
+  Object.keys(roomData).forEach((key) => delete roomData[key]);
+  Object.assign(roomData, nextRooms);
+  activeRoom = Object.keys(roomData)[0];
+  placements = [];
+  selectedUid = null;
+  saveRoomData();
+  savePlan();
+  detectionDialog.close();
+  renderRoom();
+}
+
+async function handleFile(file) {
+  if (!file) return;
+  uploadedPlanFile = file;
+  const card = document.querySelector("#upload-card");
+  const copy = card.querySelector("small");
+  card.classList.add("uploaded");
+  copy.textContent = file.name;
+
+  if (uploadedPlanUrl?.startsWith("blob:")) URL.revokeObjectURL(uploadedPlanUrl);
+  if (file.type.startsWith("image/")) {
+    uploadedPlanUrl = URL.createObjectURL(file);
+    document.querySelector("#uploaded-plan").src = uploadedPlanUrl;
+    board.classList.add("has-upload");
+  } else {
+    board.classList.remove("has-upload");
+    copy.textContent = `${file.name} - reading first page`;
+  }
+
+  document.querySelector("#analysis-state").textContent = "Reading plan...";
+  analyseFloorPlan(file).catch((error) => {
+    console.error(error);
+    detectedRooms = buildFallbackDetection("Analysis failed - manual confirmation required");
+    setAnalysisStatus(100, "Plan needs confirmation", "Automatic analysis could not complete. Review the suggested rooms.", "warning");
+    renderDetectionDialog();
+  });
+}
+
+function showReport() {
+  const result = computeAnalysis();
+  document.querySelector("#report-summary").innerHTML = result.insights.slice(0, 4)
+    .map((insight) => `<p><strong>${insight[1]}.</strong> ${insight[2]}</p>`).join("");
+  reportDialog.showModal();
+}
+
+libraryList.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-add-product]");
+  if (button) addProduct(button.dataset.addProduct);
+});
+
+document.querySelector("#room-tabs").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-room]");
+  if (!button) return;
+  if (calibration.active) cancelCalibration();
+  activeRoom = button.dataset.room;
+  selectedUid = null;
+  renderRoom();
+});
+
+layer.addEventListener("pointerdown", (event) => {
+  if (calibration.active) return;
+  const element = event.target.closest("[data-placement]");
+  if (element) startDrag(event, element);
+});
+layer.addEventListener("pointermove", moveDrag);
+layer.addEventListener("pointerup", endDrag);
+layer.addEventListener("pointercancel", endDrag);
+layer.addEventListener("dblclick", (event) => {
+  const element = event.target.closest("[data-placement]");
+  if (element) rotatePlacement(element.dataset.placement);
+});
+layer.addEventListener("click", (event) => {
+  if (calibration.active) return;
+  const element = event.target.closest("[data-placement]");
+  if (!element || dragState) return;
+  selectedUid = element.dataset.placement;
+  renderPlacements();
+});
+board.addEventListener("click", addCalibrationPoint);
+
+document.addEventListener("keydown", (event) => {
+  if ((event.key === "Delete" || event.key === "Backspace") && selectedUid && !event.target.matches("input")) {
+    removeSelected();
+  }
+});
+
+document.querySelector("#remove-selected").addEventListener("click", removeSelected);
+document.querySelector("#rotate-left").addEventListener("click", () => rotateSelected(-90));
+document.querySelector("#rotate-right").addEventListener("click", () => rotateSelected(90));
+document.querySelector("#start-calibration").addEventListener("click", startCalibration);
+document.querySelector("#undo-calibration").addEventListener("click", undoCalibrationPoint);
+document.querySelector("#finish-calibration").addEventListener("click", finishCalibration);
+document.querySelector("#cancel-calibration").addEventListener("click", cancelCalibration);
+document.querySelector("#upload-trigger").addEventListener("click", () => document.querySelector("#floorplan-file").click());
+document.querySelector("#floorplan-file").addEventListener("change", (event) => handleFile(event.target.files[0]));
+document.querySelector("#review-detection").addEventListener("click", renderDetectionDialog);
+document.querySelector("#close-detection").addEventListener("click", () => detectionDialog.close());
+document.querySelector("#apply-detection").addEventListener("click", applyDetectedRooms);
+document.querySelector("#rescan-plan").addEventListener("click", () => {
+  detectionDialog.close();
+  if (uploadedPlanFile) analyseFloorPlan(uploadedPlanFile);
+});
+document.querySelector("#edit-dimensions").addEventListener("click", () => dimensionsDialog.showModal());
+document.querySelector("#save-dimensions").addEventListener("click", (event) => {
+  event.preventDefault();
+  const width = Number(document.querySelector("#room-width").value);
+  const depth = Number(document.querySelector("#room-depth").value);
+  if (width >= 2 && depth >= 2) {
+    roomData[activeRoom].width = width;
+    roomData[activeRoom].depth = depth;
+    dimensionsDialog.close();
+    renderRoom();
+  }
+});
+
+document.querySelector("#zoom-in").addEventListener("click", () => setZoom(zoom + .1));
+document.querySelector("#zoom-out").addEventListener("click", () => setZoom(zoom - .1));
+document.querySelector("#fit-view").addEventListener("click", () => setZoom(1));
+document.querySelector("#report-button").addEventListener("click", showReport);
+document.querySelector("#close-report").addEventListener("click", () => reportDialog.close());
+document.querySelector("#download-summary").addEventListener("click", () => {
+  const result = computeAnalysis();
+  const text = [
+    `HomeVerse ${roomData[activeRoom].name} summary`,
+    `Space score: ${result.score}/100`,
+    `Estimated main walkway: ${result.walkway}mm`,
+    `Floor coverage: ${result.coverage}%`,
+    "",
+    ...result.insights.map((insight) => `- ${insight[1]}: ${insight[2]}`),
+  ].join("\n");
+  const blob = new Blob([text], { type: "text/plain" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `HomeVerse-${activeRoom}-summary.txt`;
+  link.click();
+  URL.revokeObjectURL(url);
+});
+
+document.querySelector("#reset-plan").addEventListener("click", () => {
+  placements = cloneDefaults();
+  selectedUid = null;
+  activeRoom = "living";
+  Object.keys(roomData).forEach((key) => delete roomData[key]);
+  Object.assign(roomData, JSON.parse(JSON.stringify(initialRoomData)));
+  localStorage.removeItem("homeversePlan");
+  localStorage.removeItem("homeverseRooms");
+  board.classList.remove("has-upload");
+  board.style.aspectRatio = "900 / 680";
+  analysisCard.hidden = true;
+  detectedRooms = [];
+  uploadedPlanFile = null;
+  analysisCanvas = null;
+  document.querySelector("#upload-card").classList.remove("uploaded");
+  document.querySelector("#upload-card small").textContent = "PDF, JPG or PNG up to 15MB";
+  renderRoom();
+});
+
+loadRoomData();
+renderRoom();

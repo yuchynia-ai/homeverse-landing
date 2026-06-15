@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173a32">
+  <meta name="description" content="Upload a floor plan, place furniture and get practical space advice with HomeVerse.">
+  <title>Plan my home | HomeVerse</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="planner.css">
+</head>
+<body>
+  <header class="app-header">
+    <a class="brand" href="index.html" aria-label="HomeVerse home">
+      <span class="brand-mark"><i></i></span>
+      HomeVerse
+    </a>
+    <div class="project-title">
+      <span>MY HOME</span>
+      <strong>Bailey's new home</strong>
+    </div>
+    <div class="header-actions">
+      <span class="save-state" id="save-state"><i></i> Saved</span>
+      <button class="outline-button" id="reset-plan" type="button">Reset demo</button>
+    </div>
+  </header>
+
+  <main class="planner-shell">
+    <aside class="left-panel">
+      <div class="panel-heading">
+        <span class="eyebrow">HOME SETUP</span>
+        <h1>Plan room by room.</h1>
+        <p>Upload a plan, confirm the dimensions, then add furniture you are considering.</p>
+      </div>
+
+      <section class="upload-card" id="upload-card">
+        <input id="floorplan-file" type="file" accept="image/*,.pdf" hidden>
+        <div class="upload-icon" aria-hidden="true"><span></span></div>
+        <div>
+          <strong>Upload your floor plan</strong>
+          <small>PDF, JPG or PNG up to 15MB</small>
+        </div>
+        <button id="upload-trigger" type="button">Choose file</button>
+      </section>
+
+      <section class="plan-analysis-card" id="plan-analysis-card" hidden>
+        <div class="analysis-card-top">
+          <span class="analysis-spinner" id="analysis-spinner"></span>
+          <div>
+            <strong id="plan-analysis-title">Reading your floor plan...</strong>
+            <small id="plan-analysis-copy">Looking for room names, dimension strings and door openings.</small>
+          </div>
+        </div>
+        <div class="analysis-progress"><span id="analysis-progress-bar"></span></div>
+        <button id="review-detection" type="button" hidden>Review detected rooms</button>
+      </section>
+
+      <section class="detected-card">
+        <div class="section-label">
+          <span>DETECTED ROOMS</span>
+          <button id="edit-dimensions" type="button">Edit dimensions</button>
+        </div>
+        <div class="room-tabs" id="room-tabs">
+          <button class="room-tab active" type="button" data-room="living">
+            <span class="room-number">01</span>
+            <span><strong>Living room</strong><small>5.2 x 4.5m</small></span>
+            <i>3</i>
+          </button>
+          <button class="room-tab" type="button" data-room="dining">
+            <span class="room-number">02</span>
+            <span><strong>Dining room</strong><small>3.8 x 3.2m</small></span>
+            <i>0</i>
+          </button>
+          <button class="room-tab" type="button" data-room="bedroom">
+            <span class="room-number">03</span>
+            <span><strong>Main bedroom</strong><small>4.0 x 3.8m</small></span>
+            <i>0</i>
+          </button>
+        </div>
+        <div class="calibration-tools" id="calibration-tools">
+          <button id="start-calibration" type="button">Calibrate room</button>
+          <button id="undo-calibration" type="button" hidden>Undo point</button>
+          <button id="finish-calibration" type="button" hidden>Finish</button>
+          <button id="cancel-calibration" type="button" hidden>Cancel</button>
+          <small id="calibration-help">Click room corners along the inner wall line.</small>
+        </div>
+      </section>
+
+      <section class="furniture-library">
+        <div class="section-label">
+          <span>ADD FURNITURE</span>
+          <a href="catalog.html">Browse all</a>
+        </div>
+        <div class="library-list" id="library-list"></div>
+      </section>
+    </aside>
+
+    <section class="workspace-panel">
+      <div class="workspace-toolbar">
+        <div>
+          <span class="eyebrow">LIVING ROOM / FLOOR PLAN</span>
+          <strong id="workspace-room-title">5.2m x 4.5m</strong>
+        </div>
+        <div class="view-controls" aria-label="Plan controls">
+          <button id="zoom-out" type="button" aria-label="Zoom out">-</button>
+          <span id="zoom-value">100%</span>
+          <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+          <button class="fit-button" id="fit-view" type="button">Fit</button>
+        </div>
+      </div>
+
+      <div class="plan-viewport" id="plan-viewport">
+        <div class="plan-board" id="plan-board">
+          <svg class="sample-plan" id="sample-plan" viewBox="0 0 900 680" role="img" aria-label="Sample three-bedroom home floor plan">
+            <rect x="24" y="24" width="852" height="632" rx="3" fill="#fbfaf6" stroke="#273d36" stroke-width="8"/>
+            <path d="M24 390H560M560 24V656M560 270H876M300 390V656" fill="none" stroke="#273d36" stroke-width="7"/>
+            <path d="M84 390v-8a58 58 0 0 1 58-58h8M560 330h8a55 55 0 0 1 55 55v5M300 470h-8a56 56 0 0 0-56 56v8" fill="none" stroke="#b6bdb8" stroke-width="4"/>
+            <path d="M120 20h190M625 20h170M872 110v100M872 450v120" stroke="#9ab9ad" stroke-width="12"/>
+            <g fill="#68736f" font-family="DM Sans, sans-serif">
+              <text x="72" y="86" font-size="22" font-weight="700">LIVING ROOM</text>
+              <text x="72" y="113" font-size="16">5.2 x 4.5m</text>
+              <text x="610" y="85" font-size="19" font-weight="700">DINING</text>
+              <text x="610" y="110" font-size="15">3.8 x 3.2m</text>
+              <text x="610" y="330" font-size="19" font-weight="700">MAIN BEDROOM</text>
+              <text x="610" y="355" font-size="15">4.0 x 3.8m</text>
+              <text x="350" y="450" font-size="17" font-weight="700">HALL</text>
+              <text x="74" y="455" font-size="17" font-weight="700">BEDROOM 2</text>
+            </g>
+          </svg>
+          <img class="uploaded-plan" id="uploaded-plan" alt="Uploaded floor plan">
+          <svg class="annotation-layer" id="annotation-layer" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div class="room-focus" id="room-focus" aria-hidden="true"></div>
+          <div class="furniture-layer" id="furniture-layer"></div>
+          <div class="clearance-guide" id="clearance-guide">
+            <span></span>
+            <strong>1200mm clear</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="canvas-help">
+        <span><i class="drag-icon"></i> Drag to move</span>
+        <span><i class="rotate-icon"></i> Double-click to rotate</span>
+        <span><kbd>Del</kbd> Remove selected item</span>
+      </div>
+    </section>
+
+    <aside class="advice-panel">
+      <div class="score-card">
+        <div>
+          <span class="eyebrow">SPACE SCORE</span>
+          <strong id="space-score">86</strong>
+          <small>/100</small>
+        </div>
+        <div class="score-ring" id="score-ring"><span>Good</span></div>
+      </div>
+
+      <section class="decision-card primary-advice">
+        <div class="advice-title">
+          <span class="advice-icon good">✓</span>
+          <div><small>OVERALL</small><strong id="overall-title">This layout works well.</strong></div>
+        </div>
+        <p id="overall-copy">The sofa is well proportioned and the main route from the hallway remains clear.</p>
+      </section>
+
+      <section class="metrics-grid">
+        <div><span>MAIN WALKWAY</span><strong id="walkway-value">1200mm</strong><small id="walkway-status">Recommended: 900mm+</small></div>
+        <div><span>SOFA / TV</span><strong id="tv-value">2.8m</strong><small>Good for a 65-75 inch TV</small></div>
+        <div><span>ROOM COVERAGE</span><strong id="coverage-value">31%</strong><small>Comfortable visual balance</small></div>
+        <div><span>FURNITURE</span><strong id="item-count">3 items</strong><small id="room-budget">Selected room</small></div>
+      </section>
+
+      <section class="insights-card">
+        <div class="section-label">
+          <span>LIVE SPACE ADVICE</span>
+          <i id="analysis-state">Updated now</i>
+        </div>
+        <div class="insight-list" id="insight-list"></div>
+      </section>
+
+      <section class="selected-card" id="selected-card">
+        <div class="section-label"><span>SELECTED ITEM</span></div>
+        <div class="selected-empty" id="selected-empty">Select a piece on the plan to see its dimensions.</div>
+        <div class="selected-detail" id="selected-detail" hidden>
+          <img id="selected-image" src="" alt="">
+          <div><strong id="selected-name"></strong><small id="selected-size"></small></div>
+          <div class="selected-actions">
+            <button id="rotate-left" type="button">Rotate -90</button>
+            <button id="rotate-right" type="button">Rotate +90</button>
+            <button id="remove-selected" type="button">Remove</button>
+          </div>
+        </div>
+      </section>
+
+      <button class="report-button" id="report-button" type="button">
+        <span>Get my room report</span>
+        <i>Fit, flow and next steps →</i>
+      </button>
+    </aside>
+  </main>
+
+  <dialog class="dimensions-dialog" id="dimensions-dialog">
+    <form method="dialog">
+      <div class="dialog-heading">
+        <div><span class="eyebrow">CONFIRM ROOM</span><h2>Living room dimensions</h2></div>
+        <button value="cancel" aria-label="Close">×</button>
+      </div>
+      <p>AI-detected dimensions should always be checked against your builder plan before purchasing furniture.</p>
+      <div class="dimension-fields">
+        <label>Width <span><input id="room-width" type="number" min="2" max="15" step="0.1" value="5.2"> m</span></label>
+        <label>Depth <span><input id="room-depth" type="number" min="2" max="15" step="0.1" value="4.5"> m</span></label>
+      </div>
+      <div class="dialog-actions">
+        <button class="outline-button" value="cancel">Cancel</button>
+        <button class="primary-button" id="save-dimensions" value="default">Confirm dimensions</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="detection-dialog" id="detection-dialog">
+    <div class="detection-content">
+      <div class="dialog-heading">
+        <div>
+          <span class="eyebrow">FLOOR PLAN ANALYSIS</span>
+          <h2>Confirm detected rooms</h2>
+        </div>
+        <button id="close-detection" type="button" aria-label="Close">×</button>
+      </div>
+      <p class="detection-intro">
+        We use printed dimensions first. Where they are unavailable, the estimate uses an
+        820mm internal door as a scale reference. Check every result before buying furniture.
+      </p>
+      <div class="calibration-summary" id="calibration-summary"></div>
+      <div class="detected-room-list" id="detected-room-list"></div>
+      <div class="detection-warning">
+        <strong>Important</strong>
+        Floor-plan images can be distorted by scanning or photography. HomeVerse dimensions are planning guidance, not construction measurements.
+      </div>
+      <div class="dialog-actions">
+        <button class="outline-button" id="rescan-plan" type="button">Scan again</button>
+        <button class="primary-button" id="apply-detection" type="button">Use these dimensions</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="report-dialog" id="report-dialog">
+    <div class="report-content">
+      <button class="dialog-close" id="close-report" type="button" aria-label="Close">×</button>
+      <span class="eyebrow">HOMEVERSE ROOM CHECK</span>
+      <h2>Your living room is ready for the next decision.</h2>
+      <div class="report-score"><strong id="report-score-value">86</strong><span>/100<br>SPACE SCORE</span></div>
+      <div class="report-summary" id="report-summary"></div>
+      <button class="primary-button" id="download-summary" type="button">Save summary</button>
+    </div>
+  </dialog>
+
+  <script src="products.js"></script>
+  <script src="planner.js"></script>
+</body>
+</html>
