@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 
 const html = await readFile(new URL("../planner.html", import.meta.url), "utf8");
 const script = await readFile(new URL("../planner.js", import.meta.url), "utf8");
+const css = await readFile(new URL("../planner.css", import.meta.url), "utf8");
 
 test("planner exposes calibration and vector review controls", () => {
   assert.match(html, /id="calibration-panel"/);
@@ -47,6 +48,17 @@ test("source-only view hides every derived drawing layer", () => {
 test("each plan view button is wired directly instead of relying on toolbar delegation", () => {
   assert.match(script, /document\.querySelectorAll\("\[data-plan-view\]"\)\.forEach\(\(button\) => \{\s*button\.addEventListener\("click"/);
   assert.doesNotMatch(script, /querySelector\("#vector-toolbar"\)\.addEventListener\("click"/);
+});
+
+test("vector toolbar belongs to the workspace chrome, not the horizontally centred plan board", () => {
+  const toolbarIndex = html.indexOf('id="vector-toolbar"');
+  const viewportIndex = html.indexOf('id="plan-viewport"');
+  const boardIndex = html.indexOf('id="plan-board"');
+
+  assert.ok(toolbarIndex > 0 && toolbarIndex < viewportIndex && toolbarIndex < boardIndex);
+  assert.match(css, /\.workspace-panel\s*\{[^}]*grid-template-rows:\s*66px auto 1fr 40px/s);
+  assert.match(css, /\.vector-toolbar\s*\{[^}]*position:\s*(?:relative|sticky)/s);
+  assert.doesNotMatch(css, /\.vector-toolbar\s*\{[^}]*position:\s*absolute/s);
 });
 
 test("planner wires every furniture mutation into the V2 millimetre model", () => {

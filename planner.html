@@ -128,18 +128,19 @@
         </div>
       </div>
 
+      <div id="vector-toolbar" class="vector-toolbar" aria-label="Plan drawing controls">
+        <button type="button" data-plan-view="vector">Redrawn</button>
+        <button type="button" data-plan-view="source">Original</button>
+        <button type="button" data-plan-view="overlay" aria-pressed="true">Overlay</button>
+        <label>Original opacity <input id="source-opacity" type="range" min="0" max="1" step=".05" value=".42"></label>
+        <button id="confirm-candidate" type="button">Confirm</button>
+        <button id="delete-candidate" type="button">Delete</button>
+        <button id="undo-vector-edit" type="button">Undo</button>
+        <button id="complete-vector-review" type="button" disabled>Complete vector review</button>
+      </div>
+
       <div class="plan-viewport" id="plan-viewport">
         <div class="plan-board" id="plan-board">
-          <div id="vector-toolbar" class="vector-toolbar" aria-label="Plan drawing controls">
-            <button type="button" data-plan-view="vector">Redrawn</button>
-            <button type="button" data-plan-view="source">Original</button>
-            <button type="button" data-plan-view="overlay" aria-pressed="true">Overlay</button>
-            <label>Original opacity <input id="source-opacity" type="range" min="0" max="1" step=".05" value=".42"></label>
-            <button id="confirm-candidate" type="button">Confirm</button>
-            <button id="delete-candidate" type="button">Delete</button>
-            <button id="undo-vector-edit" type="button">Undo</button>
-            <button id="complete-vector-review" type="button" disabled>Complete vector review</button>
-          </div>
           <svg id="plan-canvas" viewBox="0 0 900 680" role="img" aria-label="Floor plan editor">
             <image id="source-plan-layer" width="900" height="680" preserveAspectRatio="xMidYMid meet"></image>
             <g id="vector-plan-layer"></g>
