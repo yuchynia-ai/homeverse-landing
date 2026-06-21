@@ -29,6 +29,11 @@ test("furniture uses shared SVG symbols and polygon geometry", () => {
   assert.match(script, /getScreenCTM\(\)\.inverse\(\)/);
 });
 
+test("pointerdown selection scrolls its board card before symbol re-rendering", () => {
+  assert.match(script, /function scrollBoardCardIntoView\(id\)/);
+  assert.match(script, /layer\.addEventListener\("pointerdown"[\s\S]*?selectFurnitureSymbol\([\s\S]*?scroll:\s*scrollBoardCardIntoView[\s\S]*?startDrag\(event, element\)/s);
+});
+
 test("furniture drawing primitives remain visible and photo cards stay outside the plan", () => {
   assert.match(css, /\.furniture-symbol[^{]*\{[^}]*stroke\s*:/s);
   assert.match(css, /\.furniture-symbol[\s\S]*?(?:line|path)[^{]*\{[^}]*stroke\s*:/s);

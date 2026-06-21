@@ -63,7 +63,9 @@ test("vector toolbar belongs to the workspace chrome, not the horizontally centr
 
 test("planner wires every furniture mutation into the V2 millimetre model", () => {
   assert.match(script, /function removeSelected\(\)[\s\S]*?removeFurniture\(model, selectedUid\)/);
-  assert.match(script, /function rotatePlacement\([\s\S]*?syncFurniturePlacement\(item\)/);
+  const rotationBody = script.match(/function rotatePlacement\([\s\S]*?\n\}/)?.[0] || "";
+  assert.doesNotMatch(rotationBody, /syncFurniturePlacement/);
+  assert.match(script, /function rotateFurniture\([\s\S]*?rotateItemKeepingCentre\(item, angle\)/);
   assert.match(script, /function endDrag\(\)[\s\S]*?syncFurniturePlacement\(/);
   assert.match(script, /localStorage\.setItem\("homeversePlanV2", JSON\.stringify\(model\)\)/);
 });

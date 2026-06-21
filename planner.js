@@ -4,6 +4,7 @@ import { buildVectorCandidates } from "./plan-vectorizer.js";
 import { createEditorState, editorReadiness, reduceEditor } from "./plan-editor-state.js";
 import { renderFurnitureSymbol } from "./furniture-symbols.js";
 import { furniturePolygon, polygonInside, polygonsIntersect } from "./plan-geometry.js";
+import { fixtureCollisionIssues, mirrorLegacyFromV2, rotateItemKeepingCentre, selectFurnitureSymbol } from "./furniture-workflow.js";
 
 const products = window.HOMEVERSE_PRODUCTS || [];
 
@@ -231,21 +232,14 @@ function syncDetectedRoomsToModel() {
 }
 
 function syncFurniturePlacement(item) {
-  if (!model.sourceTransform || !item) return;
+  if (!item) return;
   const { width, height } = document.querySelector("#plan-canvas").viewBox.baseVal;
-  const scale = model.sourceTransform.pixelsPerMillimetre;
-  const product = productById(item.productId);
-  const dimensions = parseDimensions(product);
-  model = upsertFurniture(model, {
-    id: item.uid,
-    productId: item.productId,
-    roomId: item.room,
-    cx: (item.x + item.w / 2) / 100 * width / scale,
-    cy: (item.y + item.h / 2) / 100 * height / scale,
-    ...dimensions,
-    rotation: item.rotation || 0,
-    issues: [],
+  const index = placements.findIndex((legacy) => legacy.uid === item.id);
+  const mirrored = mirrorLegacyFromV2(item, index >= 0 ? placements[index] : {}, {
+    scale: drawingScale(), width, height,
   });
+  if (index >= 0) placements[index] = mirrored;
+  else placements.push(mirrored);
 }
 
 const productIdsByRoomType = {
@@ -491,6 +485,11 @@ function renderFurnitureBoard(scope = "room") {
       .map((product) => furnitureCardMarkup({ product, quantity: 0 })).join("");
     return `<section class="furniture-board-group" data-board-room="${escapeMarkup(roomId)}"><h3>${escapeMarkup(room.name)}</h3>${placedCards}${candidateCards || (!placedCards ? "<small>No furniture candidates.</small>" : "")}</section>`;
   }).join("");
+}
+
+function scrollBoardCardIntoView(id) {
+  furnitureBoard.querySelector(`[data-board-furniture-id="${CSS.escape(id)}"]`)
+    ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 function roomTabMarkup(key, room, index) {
@@ -758,11 +757,7 @@ function fixturePolygonsInMillimetres(roomId) {
     label: fixture.label,
     polygon: polygonPoints(rectToPolygon(fixture)).map(([x, y]) => ({ x: x / 100 * width / scale, y: y / 100 * height / scale })),
   }));
-  const vector = model.fixtures.map((fixture) => {
-    const points = fixture.geometry?.points || fixture.polygon || fixture.points;
-    return Array.isArray(points) && points.length >= 3 ? { label: fixture.label || fixture.type || "fixture", polygon: points } : null;
-  }).filter(Boolean);
-  return [...legacy, ...vector];
+  return legacy;
 }
 
 function furnitureIssues(item) {
@@ -773,6 +768,7 @@ function furnitureIssues(item) {
   fixturePolygonsInMillimetres(item.roomId).forEach((fixture) => {
     if (polygonsIntersect(polygon, fixture.polygon)) issues.push(`Overlaps ${fixture.label}`);
   });
+  issues.push(...fixtureCollisionIssues(item, model.fixtures));
   model.furniture.filter((other) => other.id !== item.id && other.roomId === item.roomId).forEach((other) => {
     if (polygonsIntersect(polygon, furniturePolygon(other))) {
       issues.push(`Overlaps ${productById(other.productId)?.name || "furniture"}`);
@@ -855,6 +851,7 @@ function addFurniture(productId) {
     rotation: 0,
     issues: [],
   });
+  syncFurniturePlacement(model.furniture.find((value) => value.id === item.uid));
   selectedUid = item.uid;
   savePlan();
   renderRoom();
@@ -872,8 +869,6 @@ function removeSelected() {
 }
 
 function rotatePlacement(uid, delta = 90) {
-  const item = placements.find((value) => value.uid === uid);
-  if (item) syncFurniturePlacement(item);
   const modelItem = model.furniture.find((value) => value.id === uid);
   if (modelItem) {
     rotateFurniture(uid, (modelItem.rotation || 0) + delta);
@@ -890,23 +885,17 @@ function moveFurniture(id, centreMm) {
   item.cx = centreMm.x;
   item.cy = centreMm.y;
   item.issues = furnitureIssues(item);
-  const legacy = placements.find((value) => value.uid === id);
-  if (legacy) {
-    const { width, height } = document.querySelector("#plan-canvas").viewBox.baseVal;
-    const scale = drawingScale();
-    legacy.x = (item.cx * scale / width * 100) - legacy.w / 2;
-    legacy.y = (item.cy * scale / height * 100) - legacy.h / 2;
-  }
+  syncFurniturePlacement(item);
   renderFurnitureLayer();
 }
 
 function rotateFurniture(id, angle) {
   const item = model.furniture.find((value) => value.id === id);
-  if (!item || !Number.isFinite(Number(angle))) return;
-  item.rotation = ((Number(angle) % 360) + 360) % 360;
+  const rotated = rotateItemKeepingCentre(item, angle);
+  if (!item || rotated === item) return;
+  Object.assign(item, rotated);
   item.issues = furnitureIssues(item);
-  const legacy = placements.find((value) => value.uid === id);
-  if (legacy) legacy.rotation = item.rotation;
+  syncFurniturePlacement(item);
   selectedUid = id;
   savePlan();
   renderFurnitureLayer();
@@ -1053,7 +1042,7 @@ function moveDrag(event) {
 
 function endDrag() {
   if (!dragState) return;
-  syncFurniturePlacement(placements.find((item) => item.uid === dragState.uid));
+  syncFurniturePlacement(model.furniture.find((item) => item.id === dragState.uid));
   dragState = null;
   savePlan();
   renderFurnitureLayer();
@@ -1686,7 +1675,13 @@ document.querySelector("#room-tabs").addEventListener("click", (event) => {
 layer.addEventListener("pointerdown", (event) => {
   if (calibration.active) return;
   const element = event.target.closest("[data-furniture-id]");
-  if (element) startDrag(event, element);
+  if (element) {
+    selectFurnitureSymbol(element.dataset.furnitureId, {
+      select: (id) => { selectedUid = id; },
+      scroll: scrollBoardCardIntoView,
+    });
+    startDrag(event, element);
+  }
 });
 layer.addEventListener("pointermove", moveDrag);
 layer.addEventListener("pointerup", endDrag);
@@ -1702,7 +1697,7 @@ layer.addEventListener("click", (event) => {
   selectedUid = element.dataset.furnitureId;
   renderFurnitureLayer();
   renderFurnitureBoard(boardScope);
-  furnitureBoard.querySelector(`[data-board-furniture-id="${CSS.escape(selectedUid)}"]`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  scrollBoardCardIntoView(selectedUid);
 });
 annotationLayer.addEventListener("pointerdown", (event) => {
   const handle = event.target.closest("[data-rotation-handle]");
