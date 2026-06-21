@@ -55,3 +55,15 @@ test("editor state is isolated from later external candidate mutations", () => {
   assert.equal(state.candidates[0].geometry.centre.x, 10);
   assert.equal(editorReadiness(state).ready, false);
 });
+
+test("adding a manual candidate preserves view, opacity, and undo history", () => {
+  const viewed = reduceEditor(createEditorState(candidates), { type: "set-view", view: "vector" });
+  const dimmed = reduceEditor(viewed, { type: "set-opacity", value: 0.25 });
+  const candidate = { id: "wall-manual-1", type: "wall", confirmed: false };
+  const added = reduceEditor(dimmed, { type: "add", candidate });
+
+  assert.equal(added.view, "vector");
+  assert.equal(added.sourceOpacity, 0.25);
+  assert.deepEqual(added.candidates.at(-1), candidate);
+  assert.deepEqual(reduceEditor(added, { type: "undo" }), dimmed);
+});

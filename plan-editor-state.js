@@ -11,6 +11,9 @@ export function reduceEditor(state, action) {
   if (action.type === "delete" && state.candidates.some((item) => item.id === action.id)) {
     next = { ...state, candidates: state.candidates.filter((item) => item.id !== action.id) };
   }
+  if (action.type === "add" && action.candidate && !state.candidates.some((item) => item.id === action.candidate.id)) {
+    next = { ...state, candidates: [...state.candidates, structuredClone(action.candidate)] };
+  }
   if (action.type === "set-view" && action.view !== state.view) next = { ...state, view: action.view };
   if (action.type === "set-opacity" && Number.isFinite(action.value)) {
     const sourceOpacity = Math.max(0, Math.min(1, action.value));

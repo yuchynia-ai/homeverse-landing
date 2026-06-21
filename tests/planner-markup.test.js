@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const html = await readFile(new URL("../planner.html", import.meta.url), "utf8");
+const script = await readFile(new URL("../planner.js", import.meta.url), "utf8");
 
 test("planner exposes calibration and vector review controls", () => {
   assert.match(html, /id="calibration-panel"/);
@@ -14,6 +15,28 @@ test("planner exposes calibration and vector review controls", () => {
   assert.match(html, /id="source-plan-layer"/);
   assert.match(html, /id="vector-plan-layer"/);
   assert.match(html, /<script[^>]+type="module"[^>]+src="planner\.js"/);
+});
+
+test("planner vectorizes OCR geometry and exposes a reachable closed-room transition", () => {
+  assert.doesNotMatch(script, /buildVectorCandidates\(\{\s*segments:\s*\[\],\s*labels:\s*\[\]/);
+  assert.match(script, /buildVectorCandidates\(\{[^}]*segments[^}]*labels/s);
+  assert.match(script, /closed:\s*true/);
+  assert.match(script, /confirmed:\s*true/);
+});
+
+test("source-only view hides every derived drawing layer", () => {
+  assert.match(script, /const sourceOnly = state\.view === "source"/);
+  assert.match(script, /vectorLayer\.style\.display = sourceOnly/);
+  for (const id of ["fixture-layer", "furniture-layer", "measurement-layer"]) {
+    assert.match(script, new RegExp(`${id.replaceAll("-", "\\-")}[^\n]*sourceOnly`));
+  }
+});
+
+test("planner wires every furniture mutation into the V2 millimetre model", () => {
+  assert.match(script, /function removeSelected\(\)[\s\S]*?removeFurniture\(model, selectedUid\)/);
+  assert.match(script, /function rotatePlacement\([\s\S]*?syncFurniturePlacement\(item\)/);
+  assert.match(script, /function endDrag\(\)[\s\S]*?syncFurniturePlacement\(/);
+  assert.match(script, /localStorage\.setItem\("homeversePlanV2", JSON\.stringify\(model\)\)/);
 });
 
 test("furniture is rendered inside the shared SVG canvas", () => {

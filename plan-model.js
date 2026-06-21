@@ -55,3 +55,43 @@ export function migrateLegacyPlan({ placements = [], productsById = new Map() })
 
   return { model: createPlanModel(), retainedProductIds };
 }
+
+export function upsertFurniture(model, item) {
+  if (!item?.id) throw new Error("Furniture requires an id");
+  return {
+    ...model,
+    furniture: [...model.furniture.filter((existing) => existing.id !== item.id), structuredClone(item)],
+  };
+}
+
+export function removeFurniture(model, id) {
+  return { ...model, furniture: model.furniture.filter((item) => item.id !== id) };
+}
+
+export function closedRoomFromWalls(walls, tolerance = 30) {
+  if (walls.length < 3) return null;
+  const key = (point) => `${Math.round(point.x / tolerance)},${Math.round(point.y / tolerance)}`;
+  const points = new Map();
+  const links = new Map();
+  walls.forEach((wall) => {
+    const aKey = key(wall.a);
+    const bKey = key(wall.b);
+    points.set(aKey, wall.a);
+    points.set(bKey, wall.b);
+    links.set(aKey, [...(links.get(aKey) || []), bKey]);
+    links.set(bKey, [...(links.get(bKey) || []), aKey]);
+  });
+  if ([...links.values()].some((neighbours) => neighbours.length !== 2)) return null;
+  const start = links.keys().next().value;
+  const polygon = [];
+  let previous = null;
+  let current = start;
+  do {
+    polygon.push(structuredClone(points.get(current)));
+    const next = links.get(current).find((candidate) => candidate !== previous);
+    previous = current;
+    current = next;
+  } while (current && current !== start && polygon.length <= walls.length);
+  if (current !== start || polygon.length !== walls.length) return null;
+  return { id: "room-manual-1", closed: true, confirmed: true, polygon };
+}

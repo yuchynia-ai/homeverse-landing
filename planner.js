@@ -1,5 +1,5 @@
 import { calibrationFromReference, validateCalibration } from "./plan-calibration.js";
-import { createPlanModel, validatePlanModel } from "./plan-model.js";
+import { closedRoomFromWalls, createPlanModel, removeFurniture, upsertFurniture, validatePlanModel } from "./plan-model.js";
 import { buildVectorCandidates } from "./plan-vectorizer.js";
 import { createEditorState, editorReadiness, reduceEditor } from "./plan-editor-state.js";
 
@@ -64,6 +64,19 @@ let editorState = createEditorState();
 let referencePoints = [];
 let selectedCandidateId = null;
 let manualWallStart = null;
+let extractedSegments = [];
+let extractedLabels = [];
+let detectedRoomsConfirmed = false;
+
+function rebuildExtractedCandidates() {
+  if (model.calibration?.status !== "pass" || (!extractedSegments.length && !extractedLabels.length)) return;
+  editorState = createEditorState(buildVectorCandidates({
+    segments: extractedSegments,
+    labels: extractedLabels,
+    sourceTransform: model.sourceTransform,
+  }));
+  syncReviewedCandidates();
+}
 
 function setWorkflowState(name) {
   workflowState = name;
@@ -105,7 +118,8 @@ function commitReference(value, unit) {
   }
   if (model.calibration.status === "pass") {
     model.sourceTransform = { originX: 0, originY: 0, pixelsPerMillimetre: model.calibration.pixelsPerMillimetre };
-    if (!editorState.candidates.length) editorState = createEditorState(buildVectorCandidates({ segments: [], labels: [], sourceTransform: model.sourceTransform }));
+    rebuildExtractedCandidates();
+    if (detectedRoomsConfirmed) syncDetectedRoomsToModel();
   }
   referencePoints = [];
   document.querySelector("#calibration-result").textContent = model.calibration.status === "pass"
@@ -130,21 +144,31 @@ function renderArchitecturalPlan(plan, state) {
   source.style.display = state.view === "vector" ? "none" : "block";
   source.style.opacity = state.view === "source" ? "1" : String(state.sourceOpacity);
   const vectorLayer = document.querySelector("#vector-plan-layer");
-  vectorLayer.style.display = state.view === "source" ? "none" : "block";
+  const sourceOnly = state.view === "source";
+  vectorLayer.style.display = sourceOnly ? "none" : "block";
+  document.querySelector("#fixture-layer").style.display = sourceOnly ? "none" : "block";
+  document.querySelector("#furniture-layer").style.display = sourceOnly || workflowState !== "furnish" ? "none" : "block";
+  document.querySelector("#measurement-layer").style.display = sourceOnly ? "none" : "block";
   const scale = plan.sourceTransform?.pixelsPerMillimetre || 1;
   const roomMarkup = plan.rooms.map((room) => {
-    const points = room.geometry?.points || room.points || [];
+    const points = room.geometry?.points || room.points || room.polygon || [];
     return points.length ? `<polygon class="vector-room" points="${points.map((point) => `${point.x * scale},${point.y * scale}`).join(" ")}"/>` : "";
   }).join("");
   const openingMarkup = plan.openings.map((opening) => {
     const a = opening.a || opening.geometry?.a;
     const b = opening.b || opening.geometry?.b;
-    return a && b ? `<line class="vector-opening" x1="${a.x * scale}" y1="${a.y * scale}" x2="${b.x * scale}" y2="${b.y * scale}"/>` : "";
+    const centre = opening.centre || opening.geometry?.centre;
+    return a && b
+      ? `<line class="vector-opening" x1="${a.x * scale}" y1="${a.y * scale}" x2="${b.x * scale}" y2="${b.y * scale}"/>`
+      : centre ? `<circle class="vector-opening" cx="${centre.x * scale}" cy="${centre.y * scale}" r="7"/>` : "";
   }).join("");
   const candidateMarkup = state.candidates.map((item) => {
-    const a = item.geometry.a || item.geometry.centre || { x: 0, y: 0 };
-    const b = item.geometry.b || item.geometry.centre || a;
-    return `<line data-candidate-id="${item.id}" class="vector-candidate ${item.confirmed ? "confirmed" : "unresolved"} ${selectedCandidateId === item.id ? "selected" : ""}" x1="${a.x * scale}" y1="${a.y * scale}" x2="${b.x * scale}" y2="${b.y * scale}"/>`;
+    const className = `vector-candidate ${item.confirmed ? "confirmed" : "unresolved"} ${selectedCandidateId === item.id ? "selected" : ""}`;
+    if (item.geometry.a && item.geometry.b) {
+      return `<line data-candidate-id="${item.id}" class="${className}" x1="${item.geometry.a.x * scale}" y1="${item.geometry.a.y * scale}" x2="${item.geometry.b.x * scale}" y2="${item.geometry.b.y * scale}"/>`;
+    }
+    const centre = item.geometry.centre || { x: 0, y: 0 };
+    return `<circle data-candidate-id="${item.id}" class="${className}" cx="${centre.x * scale}" cy="${centre.y * scale}" r="7"/>`;
   }).join("");
   vectorLayer.innerHTML = roomMarkup + openingMarkup + candidateMarkup;
   document.querySelector("#fixture-layer").innerHTML = plan.fixtures.map((fixture) => {
@@ -162,8 +186,57 @@ function syncReviewedCandidates() {
   model.walls = editorState.candidates
     .filter((item) => item.type === "wall" && item.confirmed)
     .map((item) => ({ id: item.id, ...structuredClone(item.geometry), confirmed: true }));
+  model.openings = editorState.candidates
+    .filter((item) => ["door", "window"].includes(item.type) && item.confirmed)
+    .map((item) => ({ id: item.id, type: item.type, ...structuredClone(item.geometry), confirmed: true }));
+  model.fixtures = editorState.candidates
+    .filter((item) => item.type === "fixture" && item.confirmed)
+    .map((item) => ({ id: item.id, ...structuredClone(item.geometry), confirmed: true }));
+  const closedRoom = closedRoomFromWalls(model.walls);
+  if (closedRoom) model.rooms = [closedRoom];
+  savePlan();
   setWorkflowState("review-vector");
   renderArchitecturalPlan(model, editorState);
+}
+
+function detectedRoomPolygon(detected) {
+  const scale = model.sourceTransform?.pixelsPerMillimetre;
+  if (!scale) return [];
+  if (detected.pixelBox) {
+    const { left, right, top, bottom } = detected.pixelBox;
+    return [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }]
+      .map(({ x, y }) => ({ x: x / scale, y: y / scale }));
+  }
+  const canvas = document.querySelector("#plan-canvas").viewBox.baseVal;
+  const percentPoints = polygonPoints(detected.polygon || rectToPolygon(detected.focus));
+  return percentPoints.map(([x, y]) => ({ x: x / 100 * canvas.width / scale, y: y / 100 * canvas.height / scale }));
+}
+
+function syncDetectedRoomsToModel() {
+  if (model.calibration?.status !== "pass") return;
+  model.rooms = detectedRooms.map((room, index) => ({
+    id: `room-${index + 1}`,
+    name: room.name,
+    closed: true,
+    confirmed: true,
+    polygon: detectedRoomPolygon(room),
+  })).filter((room) => room.polygon.length >= 3);
+  setWorkflowState("review-vector");
+}
+
+function syncFurniturePlacement(item) {
+  if (!model.sourceTransform || !item) return;
+  const { width, height } = document.querySelector("#plan-canvas").viewBox.baseVal;
+  const scale = model.sourceTransform.pixelsPerMillimetre;
+  model = upsertFurniture(model, {
+    id: item.uid,
+    productId: item.productId,
+    x: item.x / 100 * width / scale,
+    y: item.y / 100 * height / scale,
+    width: item.w / 100 * width / scale,
+    depth: item.h / 100 * height / scale,
+    rotation: item.rotation || 0,
+  });
 }
 
 const productIdsByRoomType = {
@@ -338,6 +411,7 @@ function defaultSize(product) {
 
 function savePlan() {
   localStorage.setItem("homeversePlan", JSON.stringify(placements));
+  localStorage.setItem("homeversePlanV2", JSON.stringify(model));
   const saveState = document.querySelector("#save-state");
   saveState.innerHTML = "<i></i> Saving...";
   window.clearTimeout(savePlan.timer);
@@ -650,18 +724,7 @@ function addProduct(productId) {
     rotation: 0,
   };
   placements.push(item);
-  const millimetresPerPixel = model.sourceTransform ? 1 / model.sourceTransform.pixelsPerMillimetre : null;
-  if (millimetresPerPixel) {
-    model.furniture.push({
-      id: item.uid,
-      productId,
-      x: item.x / 100 * 900 * millimetresPerPixel,
-      y: item.y / 100 * 680 * millimetresPerPixel,
-      width: item.w / 100 * 900 * millimetresPerPixel,
-      depth: item.h / 100 * 680 * millimetresPerPixel,
-      rotation: 0,
-    });
-  }
+  syncFurniturePlacement(item);
   selectedUid = item.uid;
   savePlan();
   renderRoom();
@@ -669,6 +732,7 @@ function addProduct(productId) {
 
 function removeSelected() {
   if (!selectedUid) return;
+  model = removeFurniture(model, selectedUid);
   placements = placements.filter((item) => item.uid !== selectedUid);
   selectedUid = null;
   savePlan();
@@ -679,6 +743,7 @@ function rotatePlacement(uid, delta = 90) {
   const item = placements.find((placement) => placement.uid === uid);
   if (!item) return;
   item.rotation = ((item.rotation || 0) + delta + 360) % 360;
+  syncFurniturePlacement(item);
   selectedUid = uid;
   savePlan();
   renderPlacements();
@@ -826,6 +891,7 @@ function moveDrag(event) {
 
 function endDrag() {
   if (!dragState) return;
+  syncFurniturePlacement(placements.find((item) => item.uid === dragState.uid));
   dragState = null;
   savePlan();
   renderRoom();
@@ -1100,6 +1166,15 @@ function detectRoomPixelBox(canvas, gray, bbox) {
   return { left, right, top, bottom, width: right - left, height: bottom - top };
 }
 
+function boxWallSegments({ left, right, top, bottom }) {
+  return [
+    { a: { x: left, y: top }, b: { x: right, y: top } },
+    { a: { x: right, y: top }, b: { x: right, y: bottom } },
+    { a: { x: right, y: bottom }, b: { x: left, y: bottom } },
+    { a: { x: left, y: bottom }, b: { x: left, y: top } },
+  ];
+}
+
 function estimateDoorOpeningPixels(canvas, gray) {
   const candidates = [];
   const scanLine = (axis, fixed) => {
@@ -1145,6 +1220,8 @@ function roomName(match, count) {
 }
 
 async function analyseFloorPlan(file) {
+  extractedSegments = [];
+  extractedLabels = [];
   setAnalysisStatus(7, "Preparing your floor plan...", "Improving contrast before reading room names and measurements.");
   const knownProfile = knownPlanProfileFor(file);
   if (knownProfile) {
@@ -1252,6 +1329,7 @@ async function analyseFloorPlan(file) {
       source,
       focus,
       rawText: line.text.trim(),
+      pixelBox,
     });
   }
 
@@ -1262,6 +1340,17 @@ async function analyseFloorPlan(file) {
     setWorkflowState("calibrate-primary");
     return;
   }
+  extractedSegments = rooms.flatMap((room) => room.pixelBox ? boxWallSegments(room.pixelBox) : []);
+  extractedLabels = lines.map((line) => ({
+    text: line.text,
+    bounds: {
+      x: line.bbox.x0,
+      y: line.bbox.y0,
+      width: line.bbox.x1 - line.bbox.x0,
+      height: line.bbox.y1 - line.bbox.y0,
+    },
+  }));
+  rebuildExtractedCandidates();
   const directCount = detectedRooms.filter((room) => room.confidence === "high").length;
   setAnalysisStatus(
     100,
@@ -1349,6 +1438,8 @@ function applyDetectedRooms() {
   activeRoom = Object.keys(roomData)[0];
   placements = [];
   selectedUid = null;
+  detectedRoomsConfirmed = true;
+  syncDetectedRoomsToModel();
   saveRoomData();
   savePlan();
   detectionDialog.close();
@@ -1376,6 +1467,9 @@ async function handleFile(file) {
   document.querySelector("#analysis-state").textContent = "Reading plan...";
   model = createPlanModel();
   editorState = createEditorState();
+  extractedSegments = [];
+  extractedLabels = [];
+  detectedRoomsConfirmed = false;
   referencePoints = [];
   setWorkflowState("calibrate-primary");
   analyseFloorPlan(file).catch((error) => {
@@ -1462,7 +1556,7 @@ document.querySelector("#plan-canvas").addEventListener("click", (event) => {
       confidence: "manual",
       confirmed: false,
     };
-    editorState = createEditorState([...editorState.candidates, next]);
+    editorState = reduceEditor(editorState, { type: "add", candidate: next });
     manualWallStart = null;
     document.querySelector("#calibration-result").textContent = "Manual wall added. Confirm or delete the orange candidate.";
     syncReviewedCandidates();
@@ -1505,7 +1599,11 @@ document.querySelector("#undo-vector-edit").addEventListener("click", () => {
   editorState = reduceEditor(editorState, { type: "undo" });
   syncReviewedCandidates();
 });
-document.querySelector("#continue-to-furniture").addEventListener("click", () => setWorkflowState("furnish"));
+document.querySelector("#continue-to-furniture").addEventListener("click", () => {
+  if (!validatePlanModel(model).valid) return;
+  setWorkflowState("furnish");
+  renderArchitecturalPlan(model, editorState);
+});
 
 document.addEventListener("keydown", (event) => {
   if ((event.key === "Delete" || event.key === "Backspace") && selectedUid && !event.target.matches("input")) {
@@ -1573,6 +1671,7 @@ document.querySelector("#reset-plan").addEventListener("click", () => {
   Object.keys(roomData).forEach((key) => delete roomData[key]);
   Object.assign(roomData, JSON.parse(JSON.stringify(initialRoomData)));
   localStorage.removeItem("homeversePlan");
+  localStorage.removeItem("homeversePlanV2");
   localStorage.removeItem("homeverseRooms");
   board.classList.remove("has-upload");
   board.style.aspectRatio = "900 / 680";
@@ -1580,9 +1679,16 @@ document.querySelector("#reset-plan").addEventListener("click", () => {
   detectedRooms = [];
   uploadedPlanFile = null;
   analysisCanvas = null;
+  model = createPlanModel();
+  editorState = createEditorState();
+  extractedSegments = [];
+  extractedLabels = [];
+  detectedRoomsConfirmed = false;
   document.querySelector("#upload-card").classList.remove("uploaded");
   document.querySelector("#upload-card small").textContent = "PDF, JPG or PNG up to 15MB";
   renderRoom();
+  setWorkflowState("upload");
+  renderArchitecturalPlan(model, editorState);
 });
 
 loadRoomData();

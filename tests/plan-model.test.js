@@ -7,6 +7,8 @@ import {
   serializePlan,
   validatePlanModel,
 } from "../plan-model.js";
+import * as planModelApi from "../plan-model.js";
+import { calibrationFromReference, validateCalibration } from "../plan-calibration.js";
 
 test("round-trips millimetre geometry without drift", () => {
   const model = createPlanModel();
@@ -40,4 +42,57 @@ test("placement stays blocked until scale, closure, and candidates pass", () => 
     "No closed room is confirmed",
     "Vector candidates require review",
   ]);
+});
+
+test("a calibrated reviewed closed room makes furnishing reachable", () => {
+  const model = createPlanModel();
+  model.calibration = { status: "pass", pixelsPerMillimetre: 0.2 };
+  model.rooms = [{ id: "room-1", closed: true, confirmed: true, polygon: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }] }];
+  model.candidatesReviewed = true;
+
+  assert.deepEqual(validatePlanModel(model), { valid: true, reasons: [] });
+});
+
+test("confirmed closed wall review derives the V2 room required for furnishing", () => {
+  assert.equal(typeof planModelApi.closedRoomFromWalls, "function");
+  const room = planModelApi.closedRoomFromWalls([
+    { a: { x: 0, y: 0 }, b: { x: 4000, y: 0 } },
+    { a: { x: 4000, y: 0 }, b: { x: 4000, y: 3000 } },
+    { a: { x: 4000, y: 3000 }, b: { x: 0, y: 3000 } },
+    { a: { x: 0, y: 3000 }, b: { x: 0, y: 0 } },
+  ]);
+  const model = createPlanModel();
+  model.calibration = { status: "pass" };
+  model.candidatesReviewed = true;
+  model.rooms = [room];
+
+  assert.equal(room.closed, true);
+  assert.equal(room.confirmed, true);
+  assert.equal(room.polygon.length, 4);
+  assert.equal(validatePlanModel(model).valid, true);
+});
+
+test("furnishing stays blocked after one reference and opens after a matching second reference", () => {
+  const model = createPlanModel();
+  const primary = calibrationFromReference({ pixelLength: 600, value: 3000, unit: "mm" });
+  model.calibration = validateCalibration({ primary });
+  model.rooms = [{ id: "room-1", closed: true, confirmed: true, polygon: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 0, y: 3000 }] }];
+  model.candidatesReviewed = true;
+  assert.equal(validatePlanModel(model).valid, false);
+
+  const secondary = calibrationFromReference({ pixelLength: 800, value: 400, unit: "cm" });
+  model.calibration = validateCalibration({ primary, secondary });
+  assert.equal(validatePlanModel(model).valid, true);
+});
+
+test("V2 furniture helpers update movement and rotation then remove the item", () => {
+  assert.equal(typeof planModelApi.upsertFurniture, "function");
+  assert.equal(typeof planModelApi.removeFurniture, "function");
+  const initial = createPlanModel();
+  const added = planModelApi.upsertFurniture(initial, { id: "chair-1", x: 100, y: 200, width: 900, depth: 800, rotation: 0 });
+  const moved = planModelApi.upsertFurniture(added, { id: "chair-1", x: 350, y: 420, width: 900, depth: 800, rotation: 90 });
+
+  assert.deepEqual(initial.furniture, []);
+  assert.deepEqual(moved.furniture, [{ id: "chair-1", x: 350, y: 420, width: 900, depth: 800, rotation: 90 }]);
+  assert.deepEqual(planModelApi.removeFurniture(moved, "chair-1").furniture, []);
 });

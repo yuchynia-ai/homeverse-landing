@@ -540,18 +540,18 @@ button { color: inherit; }
 }
 .calibration-line {
   fill: none;
-  stroke: #ff914d;
+  stroke: #2b6cb0;
   stroke-width: .5;
   vector-effect: non-scaling-stroke;
 }
 .calibration-preview {
-  fill: rgba(255,145,77,.14);
-  stroke: #ff914d;
+  fill: rgba(43,108,176,.14);
+  stroke: #2b6cb0;
   stroke-width: .42;
   vector-effect: non-scaling-stroke;
 }
 .calibration-point {
-  fill: #ff914d;
+  fill: #2b6cb0;
   stroke: white;
   stroke-width: .3;
   vector-effect: non-scaling-stroke;
@@ -560,7 +560,7 @@ button { color: inherit; }
   font-family: "DM Sans", sans-serif;
   font-size: 2px;
   font-weight: 800;
-  fill: #ff914d;
+  fill: #2b6cb0;
   paint-order: stroke;
   stroke: white;
   stroke-width: .35;
@@ -642,8 +642,8 @@ button { color: inherit; }
 .vector-toolbar button[aria-pressed="true"] { background: #c9ee56; color: var(--ink); }
 .vector-toolbar label { margin-left: auto; display: flex; gap: 6px; align-items: center; font-size: 10px; }
 .vector-candidate { stroke-width: 6; vector-effect: non-scaling-stroke; cursor: pointer; }
-.vector-candidate.confirmed { stroke: #173a32; }
-.vector-candidate.unresolved { stroke: #ff914d; }
+.vector-candidate.confirmed { stroke: #173a32; fill: white; }
+.vector-candidate.unresolved { stroke: #ff914d; fill: rgba(255,145,77,.18); }
 .vector-candidate.selected { stroke-width: 10; }
 .vector-room { fill: rgba(23,58,50,.04); stroke: #173a32; stroke-width: 2; }
 .vector-opening { stroke: #9ab9ad; stroke-width: 9; }
