@@ -36,3 +36,22 @@ test("readiness remains blocked until every retained candidate is confirmed", ()
   state = reduceEditor(state, { type: "confirm", id: "door-1" });
   assert.deepEqual(editorReadiness(state), { ready: true, unresolved: [] });
 });
+
+test("editor state is isolated from later external candidate mutations", () => {
+  const input = [{
+    id: "fixture-1",
+    type: "fixture",
+    confirmed: false,
+    geometry: { centre: { x: 10, y: 20 } },
+  }];
+  const state = createEditorState(input);
+
+  input.push({ id: "wall-2", type: "wall", confirmed: false });
+  input[0].confirmed = true;
+  input[0].geometry.centre.x = 999;
+
+  assert.equal(state.candidates.length, 1);
+  assert.equal(state.candidates[0].confirmed, false);
+  assert.equal(state.candidates[0].geometry.centre.x, 10);
+  assert.equal(editorReadiness(state).ready, false);
+});

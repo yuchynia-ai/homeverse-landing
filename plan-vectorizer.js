@@ -34,20 +34,37 @@ function mergeEndpoints(left, right, joinedKeys) {
   return { a: { ...remaining[0] }, b: { ...remaining[1] } };
 }
 
+function comparePoints(left, right) {
+  return left.x - right.x || left.y - right.y;
+}
+
+function normaliseSegment(segment) {
+  const copy = structuredClone(segment);
+  return comparePoints(copy.a, copy.b) <= 0 ? copy : { ...copy, a: copy.b, b: copy.a };
+}
+
+function compareSegments(left, right) {
+  return comparePoints(left.a, right.a) || comparePoints(left.b, right.b);
+}
+
 export function mergeCollinearSegments(segments, tolerance = 8) {
-  const merged = [];
-  for (const input of segments) {
-    const segment = structuredClone(input);
-    const match = merged.findIndex((candidate) => {
-      const closest = closestEndpointPair(candidate, segment);
-      return angleDifference(candidate, segment) <= TWO_DEGREES && closest.gap <= tolerance;
-    });
-    if (match === -1) {
-      merged.push(segment);
-      continue;
+  const merged = segments.map(normaliseSegment).sort(compareSegments);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let leftIndex = 0; leftIndex < merged.length && !changed; leftIndex += 1) {
+      for (let rightIndex = leftIndex + 1; rightIndex < merged.length; rightIndex += 1) {
+        const left = merged[leftIndex];
+        const right = merged[rightIndex];
+        const closest = closestEndpointPair(left, right);
+        if (angleDifference(left, right) > TWO_DEGREES || closest.gap > tolerance) continue;
+        merged[leftIndex] = normaliseSegment(mergeEndpoints(left, right, closest.keys));
+        merged.splice(rightIndex, 1);
+        merged.sort(compareSegments);
+        changed = true;
+        break;
+      }
     }
-    const closest = closestEndpointPair(merged[match], segment);
-    merged[match] = mergeEndpoints(merged[match], segment, closest.keys);
   }
   return merged;
 }
@@ -167,10 +184,15 @@ export function buildVectorCandidates({ segments = [], labels = [], sourceTransf
   const counts = { door: 0, window: 0, fixture: 0 };
   const labelled = labels.flatMap((item) => {
     const text = String(item.text || "");
-    const type = /door/i.test(text) ? "door" : /window/i.test(text) ? "window" : /robe|island|air\s*con/i.test(text) || normaliseBounds(item.bounds || item.rectangle) ? "fixture" : null;
-    if (!type || !item.centre) return [];
+    const bounds = normaliseBounds(item.bounds || item.rectangle);
+    const type = /door/i.test(text) ? "door" : /window/i.test(text) ? "window" : /robe|island|air\s*con/i.test(text) || bounds ? "fixture" : null;
+    const pixelCentre = item.centre || (bounds ? {
+      x: bounds.x + bounds.width / 2,
+      y: bounds.y + bounds.height / 2,
+    } : null);
+    if (!type || !pixelCentre) return [];
     counts[type] += 1;
-    const centre = toMm(item.centre);
+    const centre = toMm(pixelCentre);
     const geometry = { centre, label: text };
     if (type === "door" || type === "window") {
       const nearest = walls.reduce((best, wall) => {
@@ -179,7 +201,6 @@ export function buildVectorCandidates({ segments = [], labels = [], sourceTransf
       }, { id: null, separation: Number.POSITIVE_INFINITY });
       geometry.wallId = nearest.id;
     } else {
-      const bounds = normaliseBounds(item.bounds || item.rectangle);
       if (bounds) geometry.bounds = {
         x: (bounds.x - originX) / pixelsPerMillimetre,
         y: (bounds.y - originY) / pixelsPerMillimetre,

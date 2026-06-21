@@ -1,5 +1,5 @@
 export function createEditorState(candidates = []) {
-  return { candidates, history: [], view: "overlay", sourceOpacity: 0.42 };
+  return { candidates: structuredClone(candidates), history: [], view: "overlay", sourceOpacity: 0.42 };
 }
 
 export function reduceEditor(state, action) {

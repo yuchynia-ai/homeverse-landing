@@ -58,3 +58,43 @@ test("attaches an opening to the nearest finite wall segment, not its infinite e
 
   assert.equal(candidates.at(-1).geometry.wallId, "wall-2");
 });
+
+test("merges shuffled bridging fragments into one deterministic segment", () => {
+  const fragments = [
+    { a: { x: 0, y: 0 }, b: { x: 10, y: 0 } },
+    { a: { x: 20, y: 0 }, b: { x: 30, y: 0 } },
+    { a: { x: 10, y: 0 }, b: { x: 20, y: 0 } },
+  ];
+
+  assert.deepEqual(mergeCollinearSegments(fragments, 0), [
+    { a: { x: 0, y: 0 }, b: { x: 30, y: 0 } },
+  ]);
+  assert.deepEqual(mergeCollinearSegments([...fragments].reverse(), 0), [
+    { a: { x: 0, y: 0 }, b: { x: 30, y: 0 } },
+  ]);
+
+  const sourceTransform = { originX: 0, originY: 0, pixelsPerMillimetre: 1 };
+  assert.deepEqual(
+    buildVectorCandidates({ segments: fragments, sourceTransform }),
+    buildVectorCandidates({ segments: [...fragments].reverse(), sourceTransform }),
+  );
+});
+
+test("derives an unresolved fixture centre from bounds when no centre is supplied", () => {
+  const candidates = buildVectorCandidates({
+    labels: [{ text: "", bounds: { x: 20, y: 30, width: 40, height: 20 } }],
+    sourceTransform: { originX: 10, originY: 20, pixelsPerMillimetre: 0.5 },
+  });
+
+  assert.deepEqual(candidates, [{
+    id: "fixture-1",
+    type: "fixture",
+    geometry: {
+      centre: { x: 60, y: 40 },
+      label: "",
+      bounds: { x: 20, y: 20, width: 80, height: 40 },
+    },
+    confidence: "low",
+    confirmed: false,
+  }]);
+});
