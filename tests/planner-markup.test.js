@@ -44,6 +44,11 @@ test("source-only view hides every derived drawing layer", () => {
   }
 });
 
+test("each plan view button is wired directly instead of relying on toolbar delegation", () => {
+  assert.match(script, /document\.querySelectorAll\("\[data-plan-view\]"\)\.forEach\(\(button\) => \{\s*button\.addEventListener\("click"/);
+  assert.doesNotMatch(script, /querySelector\("#vector-toolbar"\)\.addEventListener\("click"/);
+});
+
 test("planner wires every furniture mutation into the V2 millimetre model", () => {
   assert.match(script, /function removeSelected\(\)[\s\S]*?removeFurniture\(model, selectedUid\)/);
   assert.match(script, /function rotatePlacement\([\s\S]*?syncFurniturePlacement\(item\)/);

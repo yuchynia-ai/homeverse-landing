@@ -1574,12 +1574,11 @@ document.querySelector("#save-reference").addEventListener("click", () => {
     document.querySelector("#calibration-result").textContent = error.message;
   }
 });
-document.querySelector("#vector-toolbar").addEventListener("click", (event) => {
-  const view = event.target.closest("[data-plan-view]")?.dataset.planView;
-  if (view) {
-    editorState = reduceEditor(editorState, { type: "set-view", view });
+document.querySelectorAll("[data-plan-view]").forEach((button) => {
+  button.addEventListener("click", () => {
+    editorState = reduceEditor(editorState, { type: "set-view", view: button.dataset.planView });
     renderArchitecturalPlan(model, editorState);
-  }
+  });
 });
 document.querySelector("#source-opacity").addEventListener("input", (event) => {
   editorState = reduceEditor(editorState, { type: "set-opacity", value: Number(event.target.value) });
