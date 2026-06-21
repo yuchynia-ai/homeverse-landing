@@ -206,9 +206,22 @@
           <div class="selected-actions">
             <button id="rotate-left" type="button">Rotate -90</button>
             <button id="rotate-right" type="button">Rotate +90</button>
+            <label class="rotation-field">Angle
+              <input id="rotation-angle" type="number" min="0" max="359" step="1" value="0" aria-label="Furniture rotation angle">
+              <span>°</span>
+            </label>
             <button id="remove-selected" type="button">Remove</button>
           </div>
         </div>
+      </section>
+
+      <section class="furniture-board-shell" aria-label="Furniture photography board">
+        <div class="section-label"><span>FURNITURE BOARD</span></div>
+        <div class="board-scope" role="group" aria-label="Furniture board scope">
+          <button type="button" data-board-scope="room" aria-pressed="true">Current room</button>
+          <button type="button" data-board-scope="home" aria-pressed="false">Whole home</button>
+        </div>
+        <div id="furniture-board"></div>
       </section>
 
       <button class="report-button" id="report-button" type="button">

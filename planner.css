@@ -594,6 +594,60 @@ button { color: inherit; }
 }
 
 #furniture-layer { overflow: visible; }
+.furniture-symbol {
+  fill: rgba(255,255,255,.92);
+  stroke: var(--ink);
+  stroke-width: 16;
+  vector-effect: non-scaling-stroke;
+  cursor: grab;
+  touch-action: none;
+}
+.furniture-symbol line,
+.furniture-symbol path,
+.furniture-symbol rect,
+.furniture-symbol ellipse {
+  stroke: var(--ink);
+  stroke-width: 4;
+  vector-effect: non-scaling-stroke;
+}
+.furniture-symbol.selected { filter: drop-shadow(0 0 10px rgba(137,174,20,.9)); }
+.furniture-symbol.has-issue,
+.furniture-symbol.has-issue line,
+.furniture-symbol.has-issue path,
+.furniture-symbol.has-issue rect,
+.furniture-symbol.has-issue ellipse { stroke: #ff6f3d; }
+.furniture-label { pointer-events: none; }
+.furniture-label text {
+  fill: var(--ink);
+  font: 700 105px "DM Sans", sans-serif;
+  paint-order: stroke;
+  stroke: white;
+  stroke-width: 22;
+  vector-effect: non-scaling-stroke;
+}
+.selection-outline,
+.furniture-dimension,
+.rotation-stem {
+  fill: none;
+  stroke: var(--good);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.rotation-handle {
+  fill: var(--lime);
+  stroke: var(--ink);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  cursor: crosshair;
+}
+.furniture-dimension-label {
+  fill: var(--good);
+  font: 700 80px "DM Sans", sans-serif;
+  paint-order: stroke;
+  stroke: white;
+  stroke-width: 18;
+}
 .furniture-object { overflow: visible; }
 .placed-item {
   width: 100%;
@@ -901,6 +955,73 @@ body:not([data-workflow="furnish"]) #furniture-layer { display: none; }
   background: transparent;
   color: var(--bad);
 }
+.rotation-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #eef3ef;
+  font-size: 9px;
+  font-weight: 800;
+}
+.rotation-field input {
+  width: 43px;
+  border: 0;
+  border-bottom: 1px solid #aebbb4;
+  background: transparent;
+  text-align: right;
+  outline: 0;
+}
+.furniture-board-shell {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+.board-scope {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #edf1ed;
+}
+.board-scope button {
+  padding: 7px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.board-scope button[aria-pressed="true"] { background: white; box-shadow: 0 2px 7px rgba(23,58,50,.12); }
+#furniture-board { display: grid; gap: 9px; }
+.furniture-board-group { display: grid; gap: 7px; }
+.furniture-board-group > h3 { margin: 4px 0 0; font: 800 10px "Manrope", sans-serif; color: var(--muted); text-transform: uppercase; }
+.furniture-photo-card {
+  padding: 7px;
+  display: grid;
+  grid-template-columns: 72px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fbfaf6;
+  cursor: pointer;
+}
+.furniture-photo-card.selected,
+.furniture-photo-card:focus-visible { border-color: var(--good); box-shadow: 0 0 0 3px rgba(201,238,86,.4); outline: 0; }
+.furniture-photo-card img { width: 72px; height: 58px; object-fit: contain; border-radius: 6px; background: var(--paper); }
+.furniture-photo-card strong,
+.furniture-photo-card small { display: block; }
+.furniture-photo-card strong { font-size: 10px; line-height: 1.2; }
+.furniture-photo-card small { margin-top: 2px; color: var(--muted); font-size: 8px; }
+.placement-state { padding: 3px 5px; border-radius: 999px; background: #dff2e9; color: var(--good); font-size: 7px; font-weight: 800; }
+.placement-state.unplaced { background: #fff0dc; color: var(--warn); }
 
 .report-button {
   width: 100%;

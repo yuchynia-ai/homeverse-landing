@@ -2,6 +2,8 @@ import { calibrationFromReference, validateCalibration } from "./plan-calibratio
 import { closedRoomFromWalls, createPlanModel, removeFurniture, roomPolygonFromDetection, upsertFurniture, validatePlanModel } from "./plan-model.js";
 import { buildVectorCandidates } from "./plan-vectorizer.js";
 import { createEditorState, editorReadiness, reduceEditor } from "./plan-editor-state.js";
+import { renderFurnitureSymbol } from "./furniture-symbols.js";
+import { furniturePolygon, polygonInside, polygonsIntersect } from "./plan-geometry.js";
 
 const products = window.HOMEVERSE_PRODUCTS || [];
 
@@ -47,6 +49,7 @@ const dimensionsDialog = document.querySelector("#dimensions-dialog");
 const detectionDialog = document.querySelector("#detection-dialog");
 const reportDialog = document.querySelector("#report-dialog");
 const analysisCard = document.querySelector("#plan-analysis-card");
+const furnitureBoard = document.querySelector("#furniture-board");
 
 let activeRoom = "living";
 let placements = loadPlacements();
@@ -67,6 +70,8 @@ let manualWallStart = null;
 let extractedSegments = [];
 let extractedLabels = [];
 let detectedRoomsConfirmed = false;
+let boardScope = "room";
+let rotationDrag = null;
 
 function rebuildExtractedCandidates() {
   if (model.calibration?.status !== "pass" || (!extractedSegments.length && !extractedLabels.length)) return;
@@ -229,14 +234,17 @@ function syncFurniturePlacement(item) {
   if (!model.sourceTransform || !item) return;
   const { width, height } = document.querySelector("#plan-canvas").viewBox.baseVal;
   const scale = model.sourceTransform.pixelsPerMillimetre;
+  const product = productById(item.productId);
+  const dimensions = parseDimensions(product);
   model = upsertFurniture(model, {
     id: item.uid,
     productId: item.productId,
-    x: item.x / 100 * width / scale,
-    y: item.y / 100 * height / scale,
-    width: item.w / 100 * width / scale,
-    depth: item.h / 100 * height / scale,
+    roomId: item.room,
+    cx: (item.x + item.w / 2) / 100 * width / scale,
+    cy: (item.y + item.h / 2) / 100 * height / scale,
+    ...dimensions,
     rotation: item.rotation || 0,
+    issues: [],
   });
 }
 
@@ -451,6 +459,40 @@ function renderLibrary() {
   `).join("");
 }
 
+function escapeMarkup(value) {
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+function furnitureCardMarkup({ product, item = null, quantity = 0 }) {
+  const placed = Boolean(item);
+  return `<article class="furniture-photo-card${item?.id === selectedUid ? " selected" : ""}"
+    ${item ? `data-board-furniture-id="${escapeMarkup(item.id)}"` : `data-board-product-id="${escapeMarkup(product.id)}"`}
+    tabindex="0" aria-label="${escapeMarkup(product.name)}">
+    <img src="${escapeMarkup(product.image)}" alt="${escapeMarkup(product.name)}">
+    <div><strong>${escapeMarkup(product.name)}</strong><small>${escapeMarkup(product.dimensions)}</small><small>${escapeMarkup(product.colour || "Colour not specified")}</small><small>Quantity: ${quantity || 1}</small></div>
+    <span class="placement-state${placed ? "" : " unplaced"}">${placed ? "Placed" : "Candidate"}</span>
+  </article>`;
+}
+
+function renderFurnitureBoard(scope = "room") {
+  boardScope = scope === "home" ? "home" : "room";
+  if (!furnitureBoard) return;
+  ensureFurnitureModel();
+  document.querySelectorAll("[data-board-scope]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.boardScope === boardScope));
+  });
+  const roomEntries = boardScope === "room" ? [[activeRoom, roomData[activeRoom]]] : Object.entries(roomData);
+  furnitureBoard.innerHTML = roomEntries.map(([roomId, room]) => {
+    const placed = model.furniture.filter((item) => item.roomId === roomId);
+    const counts = placed.reduce((map, item) => map.set(item.productId, (map.get(item.productId) || 0) + 1), new Map());
+    const placedCards = placed.map((item) => furnitureCardMarkup({ product: productById(item.productId), item, quantity: counts.get(item.productId) })).join("");
+    const placedIds = new Set(placed.map((item) => item.productId));
+    const candidateCards = (room.productIds || []).filter((id) => !placedIds.has(id)).map(productById).filter(Boolean)
+      .map((product) => furnitureCardMarkup({ product, quantity: 0 })).join("");
+    return `<section class="furniture-board-group" data-board-room="${escapeMarkup(roomId)}"><h3>${escapeMarkup(room.name)}</h3>${placedCards}${candidateCards || (!placedCards ? "<small>No furniture candidates.</small>" : "")}</section>`;
+  }).join("");
+}
+
 function roomTabMarkup(key, room, index) {
   const count = placements.filter((item) => item.room === key).length;
   return `
@@ -488,7 +530,8 @@ function renderRoom() {
   renderRoomTabs();
   renderCalibrationControls();
   renderLibrary();
-  renderPlacements();
+  renderFurnitureLayer();
+  renderFurnitureBoard(boardScope);
 }
 
 function rectToPolygon(rect) {
@@ -674,30 +717,101 @@ function placementIssues(item, room) {
   return issues;
 }
 
-function renderPlacements() {
-  const roomPlacements = placements.filter((item) => item.room === activeRoom);
-  layer.innerHTML = roomPlacements.map((item) => {
+function drawingScale() {
+  return model.sourceTransform?.pixelsPerMillimetre || 900 / (roomData[activeRoom].width * 1000);
+}
+
+function ensureFurnitureModel() {
+  const scale = drawingScale();
+  const { width, height } = document.querySelector("#plan-canvas").viewBox.baseVal;
+  placements.forEach((legacy) => {
+    if (model.furniture.some((item) => item.id === legacy.uid)) return;
+    model = upsertFurniture(model, {
+      id: legacy.uid,
+      productId: legacy.productId,
+      roomId: legacy.room,
+      cx: (legacy.x + legacy.w / 2) / 100 * width / scale,
+      cy: (legacy.y + legacy.h / 2) / 100 * height / scale,
+      ...parseDimensions(productById(legacy.productId)),
+      rotation: legacy.rotation || 0,
+      issues: [],
+    });
+  });
+}
+
+function roomPolygonInMillimetres(roomId) {
+  const scale = drawingScale();
+  const detected = model.rooms.find((room) => room.id === roomId || room.key === roomId || room.name === roomData[roomId]?.name);
+  const polygon = detected?.geometry?.points || detected?.polygon || detected?.points;
+  if (Array.isArray(polygon) && polygon.length >= 3) return polygon;
+  const legacy = roomData[roomId];
+  if (!legacy) return [];
+  const { width, height } = document.querySelector("#plan-canvas").viewBox.baseVal;
+  const points = polygonPoints(legacy.polygon || rectToPolygon(legacy.focus));
+  return points.map(([x, y]) => ({ x: x / 100 * width / scale, y: y / 100 * height / scale }));
+}
+
+function fixturePolygonsInMillimetres(roomId) {
+  const scale = drawingScale();
+  const { width, height } = document.querySelector("#plan-canvas").viewBox.baseVal;
+  const legacy = (roomData[roomId]?.fixtures || []).filter((fixture) => fixture.type !== "door").map((fixture) => ({
+    label: fixture.label,
+    polygon: polygonPoints(rectToPolygon(fixture)).map(([x, y]) => ({ x: x / 100 * width / scale, y: y / 100 * height / scale })),
+  }));
+  const vector = model.fixtures.map((fixture) => {
+    const points = fixture.geometry?.points || fixture.polygon || fixture.points;
+    return Array.isArray(points) && points.length >= 3 ? { label: fixture.label || fixture.type || "fixture", polygon: points } : null;
+  }).filter(Boolean);
+  return [...legacy, ...vector];
+}
+
+function furnitureIssues(item) {
+  const polygon = furniturePolygon(item);
+  const issues = [];
+  const roomPolygon = roomPolygonInMillimetres(item.roomId);
+  if (roomPolygon.length >= 3 && !polygonInside(polygon, roomPolygon)) issues.push("Outside selected room");
+  fixturePolygonsInMillimetres(item.roomId).forEach((fixture) => {
+    if (polygonsIntersect(polygon, fixture.polygon)) issues.push(`Overlaps ${fixture.label}`);
+  });
+  model.furniture.filter((other) => other.id !== item.id && other.roomId === item.roomId).forEach((other) => {
+    if (polygonsIntersect(polygon, furniturePolygon(other))) {
+      issues.push(`Overlaps ${productById(other.productId)?.name || "furniture"}`);
+    }
+  });
+  return issues;
+}
+
+function selectionMarkup(item) {
+  if (!item || item.id !== selectedUid) return "";
+  const x = item.cx - item.width / 2;
+  const y = item.cy - item.depth / 2;
+  return `<g class="furniture-selection" transform="rotate(${item.rotation} ${item.cx} ${item.cy})">
+    <rect class="selection-outline" x="${x}" y="${y}" width="${item.width}" height="${item.depth}"/>
+    <line class="rotation-stem" x1="${item.cx}" y1="${y}" x2="${item.cx}" y2="${y - 260}"/>
+    <circle class="rotation-handle" data-rotation-handle="${item.id}" cx="${item.cx}" cy="${y - 310}" r="70"/>
+    <line class="furniture-dimension" x1="${x}" y1="${y + item.depth + 100}" x2="${x + item.width}" y2="${y + item.depth + 100}"/>
+  </g><text class="furniture-dimension-label" x="${item.cx}" y="${item.cy + item.depth / 2 + 185}" text-anchor="middle">${item.width} × ${item.depth} mm · ${item.rotation}°</text>`;
+}
+
+function renderFurnitureLayer() {
+  ensureFurnitureModel();
+  const scale = drawingScale();
+  const items = model.furniture.filter((item) => item.roomId === activeRoom);
+  items.forEach((item) => { item.issues = furnitureIssues(item); });
+  layer.innerHTML = `<g transform="scale(${scale})">${items.map((item) => {
     const product = productById(item.productId);
     if (!product) return "";
-    return `
-      <foreignObject class="furniture-object" data-placement="${item.uid}"
-        x="${item.x}%" y="${item.y}%" width="${item.w}%" height="${item.h}%">
-      <div xmlns="http://www.w3.org/1999/xhtml" class="placed-item ${selectedUid === item.uid ? "selected" : ""} ${placementIssues(item, roomData[activeRoom]).length ? "has-issue" : ""}"
-        data-issues="${placementIssues(item, roomData[activeRoom]).join(", ")}"
-        data-placement="${item.uid}" tabindex="0"
-        aria-label="${product.name}" style="transform:rotate(${item.rotation || 0}deg)">
-        <img src="${product.image}" alt="">
-        <span class="item-label">${product.name}</span>
-      </div>
-      </foreignObject>
-    `;
-  }).join("");
-
+    const markup = renderFurnitureSymbol({ product, item, selected: item.id === selectedUid });
+    return item.issues.length ? markup.replace("furniture-symbol", "furniture-symbol has-issue") : markup;
+  }).join("")}</g>`;
+  annotationLayer.querySelector("[data-furniture-measurements]")?.remove();
+  const selected = items.find((item) => item.id === selectedUid);
+  annotationLayer.insertAdjacentHTML("beforeend", `<g data-furniture-measurements transform="scale(${scale})">${selectionMarkup(selected)}</g>`);
   updateSelection();
   updateAnalysis();
 }
 
-function addProduct(productId) {
+function addFurniture(productId) {
   const product = productById(productId);
   if (!product) return;
   const room = roomData[activeRoom];
@@ -725,11 +839,28 @@ function addProduct(productId) {
     rotation: 0,
   };
   placements.push(item);
-  syncFurniturePlacement(item);
+  const roomPolygon = roomPolygonInMillimetres(activeRoom);
+  const roomCentre = roomPolygon.length ? {
+    x: roomPolygon.reduce((sum, point) => sum + point.x, 0) / roomPolygon.length,
+    y: roomPolygon.reduce((sum, point) => sum + point.y, 0) / roomPolygon.length,
+  } : { x: room.width * 500, y: room.depth * 500 };
+  const dimensions = parseDimensions(product);
+  model = upsertFurniture(model, {
+    id: item.uid,
+    productId,
+    roomId: activeRoom,
+    cx: roomCentre.x,
+    cy: roomCentre.y,
+    ...dimensions,
+    rotation: 0,
+    issues: [],
+  });
   selectedUid = item.uid;
   savePlan();
   renderRoom();
 }
+
+function addProduct(productId) { addFurniture(productId); }
 
 function removeSelected() {
   if (!selectedUid) return;
@@ -741,17 +872,45 @@ function removeSelected() {
 }
 
 function rotatePlacement(uid, delta = 90) {
-  const item = placements.find((placement) => placement.uid === uid);
-  if (!item) return;
-  item.rotation = ((item.rotation || 0) + delta + 360) % 360;
-  syncFurniturePlacement(item);
-  selectedUid = uid;
-  savePlan();
-  renderPlacements();
+  const item = placements.find((value) => value.uid === uid);
+  if (item) syncFurniturePlacement(item);
+  const modelItem = model.furniture.find((value) => value.id === uid);
+  if (modelItem) {
+    rotateFurniture(uid, (modelItem.rotation || 0) + delta);
+  }
 }
 
 function rotateSelected(delta) {
   if (selectedUid) rotatePlacement(selectedUid, delta);
+}
+
+function moveFurniture(id, centreMm) {
+  const item = model.furniture.find((value) => value.id === id);
+  if (!item || !Number.isFinite(centreMm?.x) || !Number.isFinite(centreMm?.y)) return;
+  item.cx = centreMm.x;
+  item.cy = centreMm.y;
+  item.issues = furnitureIssues(item);
+  const legacy = placements.find((value) => value.uid === id);
+  if (legacy) {
+    const { width, height } = document.querySelector("#plan-canvas").viewBox.baseVal;
+    const scale = drawingScale();
+    legacy.x = (item.cx * scale / width * 100) - legacy.w / 2;
+    legacy.y = (item.cy * scale / height * 100) - legacy.h / 2;
+  }
+  renderFurnitureLayer();
+}
+
+function rotateFurniture(id, angle) {
+  const item = model.furniture.find((value) => value.id === id);
+  if (!item || !Number.isFinite(Number(angle))) return;
+  item.rotation = ((Number(angle) % 360) + 360) % 360;
+  item.issues = furnitureIssues(item);
+  const legacy = placements.find((value) => value.uid === id);
+  if (legacy) legacy.rotation = item.rotation;
+  selectedUid = id;
+  savePlan();
+  renderFurnitureLayer();
+  renderFurnitureBoard(boardScope);
 }
 
 function updateSelection() {
@@ -763,6 +922,7 @@ function updateSelection() {
   document.querySelector("#selected-image").src = product.image;
   document.querySelector("#selected-name").textContent = product.name;
   document.querySelector("#selected-size").textContent = product.dimensions;
+  document.querySelector("#rotation-angle").value = item.rotation || 0;
 }
 
 function computeAnalysis() {
@@ -865,28 +1025,29 @@ function pointerToPercent(event) {
   };
 }
 
+function pointerToMillimetres(event) {
+  const svg = document.querySelector("#plan-canvas");
+  const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  const scale = drawingScale();
+  return { x: point.x / scale, y: point.y / scale };
+}
+
 function startDrag(event, element) {
-  const item = placements.find((placement) => placement.uid === element.dataset.placement);
+  const id = element.dataset.furnitureId || element.dataset.placement;
+  const item = model.furniture.find((value) => value.id === id);
   if (!item) return;
-  const point = pointerToPercent(event);
-  selectedUid = item.uid;
-  dragState = { uid: item.uid, dx: point.x - item.x, dy: point.y - item.y };
-  element.setPointerCapture(event.pointerId);
-  renderPlacements();
+  const point = pointerToMillimetres(event);
+  selectedUid = item.id;
+  dragState = { uid: item.id, dx: point.x - item.cx, dy: point.y - item.cy };
+  layer.setPointerCapture?.(event.pointerId);
+  renderFurnitureLayer();
+  renderFurnitureBoard(boardScope);
 }
 
 function moveDrag(event) {
   if (!dragState) return;
-  const item = placements.find((placement) => placement.uid === dragState.uid);
-  if (!item) return;
-  const point = pointerToPercent(event);
-  item.x = Math.max(0, Math.min(100 - item.w, point.x - dragState.dx));
-  item.y = Math.max(0, Math.min(100 - item.h, point.y - dragState.dy));
-  const element = layer.querySelector(`foreignObject[data-placement="${item.uid}"]`);
-  if (element) {
-    element.setAttribute("x", `${item.x}%`);
-    element.setAttribute("y", `${item.y}%`);
-  }
+  const point = pointerToMillimetres(event);
+  moveFurniture(dragState.uid, { x: point.x - dragState.dx, y: point.y - dragState.dy });
   document.querySelector("#analysis-state").textContent = "Analysing...";
 }
 
@@ -895,7 +1056,26 @@ function endDrag() {
   syncFurniturePlacement(placements.find((item) => item.uid === dragState.uid));
   dragState = null;
   savePlan();
-  renderRoom();
+  renderFurnitureLayer();
+  renderFurnitureBoard(boardScope);
+}
+
+function startRotationDrag(event, id) {
+  const item = model.furniture.find((value) => value.id === id);
+  if (!item) return;
+  rotationDrag = { id };
+  selectedUid = id;
+  annotationLayer.setPointerCapture?.(event.pointerId);
+  event.stopPropagation();
+}
+
+function moveRotationDrag(event) {
+  if (!rotationDrag) return;
+  const item = model.furniture.find((value) => value.id === rotationDrag.id);
+  if (!item) return;
+  const point = pointerToMillimetres(event);
+  const angle = Math.atan2(point.y - item.cy, point.x - item.cx) * 180 / Math.PI + 90;
+  rotateFurniture(item.id, Math.round(angle));
 }
 
 function setZoom(value) {
@@ -1505,22 +1685,52 @@ document.querySelector("#room-tabs").addEventListener("click", (event) => {
 
 layer.addEventListener("pointerdown", (event) => {
   if (calibration.active) return;
-  const element = event.target.closest("[data-placement]");
+  const element = event.target.closest("[data-furniture-id]");
   if (element) startDrag(event, element);
 });
 layer.addEventListener("pointermove", moveDrag);
 layer.addEventListener("pointerup", endDrag);
 layer.addEventListener("pointercancel", endDrag);
 layer.addEventListener("dblclick", (event) => {
-  const element = event.target.closest("[data-placement]");
-  if (element) rotatePlacement(element.dataset.placement);
+  const element = event.target.closest("[data-furniture-id]");
+  if (element) rotatePlacement(element.dataset.furnitureId);
 });
 layer.addEventListener("click", (event) => {
   if (calibration.active) return;
-  const element = event.target.closest("[data-placement]");
+  const element = event.target.closest("[data-furniture-id]");
   if (!element || dragState) return;
-  selectedUid = element.dataset.placement;
-  renderPlacements();
+  selectedUid = element.dataset.furnitureId;
+  renderFurnitureLayer();
+  renderFurnitureBoard(boardScope);
+  furnitureBoard.querySelector(`[data-board-furniture-id="${CSS.escape(selectedUid)}"]`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+});
+annotationLayer.addEventListener("pointerdown", (event) => {
+  const handle = event.target.closest("[data-rotation-handle]");
+  if (handle) startRotationDrag(event, handle.dataset.rotationHandle);
+});
+annotationLayer.addEventListener("pointermove", moveRotationDrag);
+annotationLayer.addEventListener("pointerup", () => { rotationDrag = null; savePlan(); });
+annotationLayer.addEventListener("pointercancel", () => { rotationDrag = null; });
+document.querySelector(".board-scope").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-board-scope]");
+  if (button) renderFurnitureBoard(button.dataset.boardScope);
+});
+furnitureBoard.addEventListener("click", (event) => {
+  const card = event.target.closest(".furniture-photo-card");
+  if (!card) return;
+  if (card.dataset.boardFurnitureId) {
+    selectedUid = card.dataset.boardFurnitureId;
+    const item = model.furniture.find((value) => value.id === selectedUid);
+    if (item && boardScope === "home" && item.roomId !== activeRoom) {
+      activeRoom = item.roomId;
+      renderRoom();
+    } else {
+      renderFurnitureLayer();
+      renderFurnitureBoard(boardScope);
+    }
+  } else if (card.dataset.boardProductId) {
+    addFurniture(card.dataset.boardProductId);
+  }
 });
 board.addEventListener("click", addCalibrationPoint);
 document.querySelector("#plan-canvas").addEventListener("click", (event) => {
@@ -1620,6 +1830,9 @@ document.addEventListener("keydown", (event) => {
 document.querySelector("#remove-selected").addEventListener("click", removeSelected);
 document.querySelector("#rotate-left").addEventListener("click", () => rotateSelected(-90));
 document.querySelector("#rotate-right").addEventListener("click", () => rotateSelected(90));
+document.querySelector("#rotation-angle").addEventListener("change", (event) => {
+  if (selectedUid) rotateFurniture(selectedUid, event.target.value);
+});
 document.querySelector("#start-calibration").addEventListener("click", startCalibration);
 document.querySelector("#undo-calibration").addEventListener("click", undoCalibrationPoint);
 document.querySelector("#finish-calibration").addEventListener("click", finishCalibration);
