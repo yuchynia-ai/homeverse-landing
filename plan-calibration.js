@@ -2,7 +2,7 @@ const UNIT_FACTORS = Object.freeze({ mm: 1, cm: 10, m: 1000 });
 
 export function toMillimetres(value, unit) {
   const number = Number(value);
-  if (!Number.isFinite(number) || number <= 0 || !UNIT_FACTORS[unit]) throw new Error("Enter a positive length and explicit unit");
+  if (!Number.isFinite(number) || number <= 0 || !Object.hasOwn(UNIT_FACTORS, unit)) throw new Error("Enter a positive length and explicit unit");
   return number * UNIT_FACTORS[unit];
 }
 
@@ -20,6 +20,9 @@ function differencePercent(a, b) {
 export function validateCalibration({ primary, secondary = null, inferred = null }) {
   const comparison = secondary || inferred;
   if (!primary || !comparison) return { status: "blocked", pixelsPerMillimetre: primary?.pixelsPerMillimetre || null, errorPercent: null, reasons: ["Add a second known length"], evidence: "single-reference" };
+  if (![primary, comparison].every(({ pixelsPerMillimetre }) => Number.isFinite(pixelsPerMillimetre) && pixelsPerMillimetre > 0)) {
+    return { status: "blocked", pixelsPerMillimetre: null, errorPercent: null, reasons: ["Scale references must be finite positive values"], evidence: secondary ? "double-reference" : "inferred-reference" };
+  }
   const errorPercent = differencePercent(primary.pixelsPerMillimetre, comparison.pixelsPerMillimetre);
   const status = errorPercent <= 8 ? "pass" : errorPercent <= 20 ? "warning" : "blocked";
   return {
