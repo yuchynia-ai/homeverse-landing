@@ -1,3 +1,8 @@
+import { calibrationFromReference, validateCalibration } from "./plan-calibration.js";
+import { createPlanModel, validatePlanModel } from "./plan-model.js";
+import { buildVectorCandidates } from "./plan-vectorizer.js";
+import { createEditorState, editorReadiness, reduceEditor } from "./plan-editor-state.js";
+
 const products = window.HOMEVERSE_PRODUCTS || [];
 
 const roomData = {
@@ -34,7 +39,7 @@ const defaultPlacements = [
 const board = document.querySelector("#plan-board");
 const layer = document.querySelector("#furniture-layer");
 const roomFocus = document.querySelector("#room-focus");
-const annotationLayer = document.querySelector("#annotation-layer");
+const annotationLayer = document.querySelector("#measurement-layer");
 const libraryList = document.querySelector("#library-list");
 const selectedEmpty = document.querySelector("#selected-empty");
 const selectedDetail = document.querySelector("#selected-detail");
@@ -53,6 +58,113 @@ let uploadedPlanFile = null;
 let detectedRooms = [];
 let analysisCanvas = null;
 let calibration = { active: false, points: [], room: null };
+let workflowState = "upload";
+let model = createPlanModel();
+let editorState = createEditorState();
+let referencePoints = [];
+let selectedCandidateId = null;
+let manualWallStart = null;
+
+function setWorkflowState(name) {
+  workflowState = name;
+  document.body.dataset.workflow = name;
+  const validation = validatePlanModel(model);
+  document.querySelector("#workflow-blockers").innerHTML = validation.reasons
+    .map((reason) => `<li>${reason}</li>`).join("");
+  document.querySelector("#continue-to-furniture").disabled = !validation.valid;
+  document.querySelector(".furniture-library").inert = !validation.valid;
+  document.querySelector("#calibration-instructions").textContent = name === "calibrate-primary"
+    ? "Click both endpoints of a printed dimension, then enter its value and unit."
+    : name === "calibrate-secondary"
+      ? "Use a different printed dimension to verify the scale."
+      : name === "review-vector"
+        ? "Review orange candidates. Click two empty points to draw a missing wall."
+        : name === "furnish"
+          ? "Scale and geometry are verified. Add furniture in millimetres."
+          : "Upload a floor plan to begin.";
+}
+
+function commitReference(value, unit) {
+  const [a, b] = referencePoints.slice(-2);
+  if (!a || !b) throw new Error("Select two endpoints on the plan");
+  const reference = calibrationFromReference({
+    pixelLength: Math.hypot(b.x - a.x, b.y - a.y), value, unit,
+  });
+  const primary = model.calibration?.primary || reference;
+  const result = validateCalibration(model.calibration?.primary
+    ? { primary, secondary: reference }
+    : { primary, inferred: model.calibration?.inferred });
+  if (model.calibration?.primary && result.status === "blocked") {
+    model.calibration = { ...validateCalibration({ primary: reference }), primary: reference, secondary: null };
+  } else {
+    model.calibration = {
+      ...result,
+      primary,
+      secondary: model.calibration?.primary ? reference : null,
+    };
+  }
+  if (model.calibration.status === "pass") {
+    model.sourceTransform = { originX: 0, originY: 0, pixelsPerMillimetre: model.calibration.pixelsPerMillimetre };
+    if (!editorState.candidates.length) editorState = createEditorState(buildVectorCandidates({ segments: [], labels: [], sourceTransform: model.sourceTransform }));
+  }
+  referencePoints = [];
+  document.querySelector("#calibration-result").textContent = model.calibration.status === "pass"
+    ? `Scale verified (${model.calibration.pixelsPerMillimetre.toFixed(4)} px/mm).`
+    : model.calibration.reasons.join(" ");
+  setWorkflowState(model.calibration.status === "pass" ? "review-vector" : "calibrate-secondary");
+  renderArchitecturalPlan(model, editorState);
+}
+
+function sourcePoint(event) {
+  const canvas = document.querySelector("#plan-canvas");
+  const rect = canvas.getBoundingClientRect();
+  const viewBox = canvas.viewBox.baseVal;
+  return {
+    x: (event.clientX - rect.left) / rect.width * viewBox.width,
+    y: (event.clientY - rect.top) / rect.height * viewBox.height,
+  };
+}
+
+function renderArchitecturalPlan(plan, state) {
+  const source = document.querySelector("#source-plan-layer");
+  source.style.display = state.view === "vector" ? "none" : "block";
+  source.style.opacity = state.view === "source" ? "1" : String(state.sourceOpacity);
+  const vectorLayer = document.querySelector("#vector-plan-layer");
+  vectorLayer.style.display = state.view === "source" ? "none" : "block";
+  const scale = plan.sourceTransform?.pixelsPerMillimetre || 1;
+  const roomMarkup = plan.rooms.map((room) => {
+    const points = room.geometry?.points || room.points || [];
+    return points.length ? `<polygon class="vector-room" points="${points.map((point) => `${point.x * scale},${point.y * scale}`).join(" ")}"/>` : "";
+  }).join("");
+  const openingMarkup = plan.openings.map((opening) => {
+    const a = opening.a || opening.geometry?.a;
+    const b = opening.b || opening.geometry?.b;
+    return a && b ? `<line class="vector-opening" x1="${a.x * scale}" y1="${a.y * scale}" x2="${b.x * scale}" y2="${b.y * scale}"/>` : "";
+  }).join("");
+  const candidateMarkup = state.candidates.map((item) => {
+    const a = item.geometry.a || item.geometry.centre || { x: 0, y: 0 };
+    const b = item.geometry.b || item.geometry.centre || a;
+    return `<line data-candidate-id="${item.id}" class="vector-candidate ${item.confirmed ? "confirmed" : "unresolved"} ${selectedCandidateId === item.id ? "selected" : ""}" x1="${a.x * scale}" y1="${a.y * scale}" x2="${b.x * scale}" y2="${b.y * scale}"/>`;
+  }).join("");
+  vectorLayer.innerHTML = roomMarkup + openingMarkup + candidateMarkup;
+  document.querySelector("#fixture-layer").innerHTML = plan.fixtures.map((fixture) => {
+    const centre = fixture.centre || fixture.geometry?.centre;
+    return centre ? `<circle class="vector-fixture" cx="${centre.x * scale}" cy="${centre.y * scale}" r="6"/>` : "";
+  }).join("");
+  document.querySelectorAll("[data-plan-view]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.planView === state.view));
+  });
+}
+
+function syncReviewedCandidates() {
+  const readiness = editorReadiness(editorState);
+  model.candidatesReviewed = readiness.ready;
+  model.walls = editorState.candidates
+    .filter((item) => item.type === "wall" && item.confirmed)
+    .map((item) => ({ id: item.id, ...structuredClone(item.geometry), confirmed: true }));
+  setWorkflowState("review-vector");
+  renderArchitecturalPlan(model, editorState);
+}
 
 const productIdsByRoomType = {
   openliving: ["34913", "35675", "5629", "35092", "35544", "35606"],
@@ -76,16 +188,6 @@ const roomMatchers = [
   { type: "study", regex: /\b(study|office)\b/i, label: "Study" },
   { type: "outdoor", regex: /\b(alfresco|patio|balcony|terrace|deck)\b/i, label: "Outdoor" },
 ];
-
-const defaultRoomSizes = {
-  openliving: [7.2, 4.8],
-  living: [5.2, 4.5],
-  dining: [3.8, 3.2],
-  media: [3, 3.3],
-  bedroom: [3.4, 3.2],
-  study: [3, 2.7],
-  outdoor: [4.2, 3.2],
-};
 
 const knownPlanProfiles = [
   {
@@ -503,13 +605,16 @@ function renderPlacements() {
     const product = productById(item.productId);
     if (!product) return "";
     return `
-      <div class="placed-item ${selectedUid === item.uid ? "selected" : ""} ${placementIssues(item, roomData[activeRoom]).length ? "has-issue" : ""}"
+      <foreignObject class="furniture-object" data-placement="${item.uid}"
+        x="${item.x}%" y="${item.y}%" width="${item.w}%" height="${item.h}%">
+      <div xmlns="http://www.w3.org/1999/xhtml" class="placed-item ${selectedUid === item.uid ? "selected" : ""} ${placementIssues(item, roomData[activeRoom]).length ? "has-issue" : ""}"
         data-issues="${placementIssues(item, roomData[activeRoom]).join(", ")}"
-        data-placement="${item.uid}" style="${placementStyle(item)}" tabindex="0"
-        aria-label="${product.name}">
+        data-placement="${item.uid}" tabindex="0"
+        aria-label="${product.name}" style="transform:rotate(${item.rotation || 0}deg)">
         <img src="${product.image}" alt="">
         <span class="item-label">${product.name}</span>
       </div>
+      </foreignObject>
     `;
   }).join("");
 
@@ -545,6 +650,18 @@ function addProduct(productId) {
     rotation: 0,
   };
   placements.push(item);
+  const millimetresPerPixel = model.sourceTransform ? 1 / model.sourceTransform.pixelsPerMillimetre : null;
+  if (millimetresPerPixel) {
+    model.furniture.push({
+      id: item.uid,
+      productId,
+      x: item.x / 100 * 900 * millimetresPerPixel,
+      y: item.y / 100 * 680 * millimetresPerPixel,
+      width: item.w / 100 * 900 * millimetresPerPixel,
+      depth: item.h / 100 * 680 * millimetresPerPixel,
+      rotation: 0,
+    });
+  }
   selectedUid = item.uid;
   savePlan();
   renderRoom();
@@ -699,8 +816,11 @@ function moveDrag(event) {
   const point = pointerToPercent(event);
   item.x = Math.max(0, Math.min(100 - item.w, point.x - dragState.dx));
   item.y = Math.max(0, Math.min(100 - item.h, point.y - dragState.dy));
-  const element = layer.querySelector(`[data-placement="${item.uid}"]`);
-  if (element) element.style.cssText = placementStyle(item);
+  const element = layer.querySelector(`foreignObject[data-placement="${item.uid}"]`);
+  if (element) {
+    element.setAttribute("x", `${item.x}%`);
+    element.setAttribute("y", `${item.y}%`);
+  }
   document.querySelector("#analysis-state").textContent = "Analysing...";
 }
 
@@ -730,7 +850,7 @@ function setAnalysisStatus(progress, title, copy, state = "loading") {
 function setPlanPreview(src, aspectRatio = "900 / 680", revokePrevious = false) {
   if (revokePrevious && uploadedPlanUrl) URL.revokeObjectURL(uploadedPlanUrl);
   uploadedPlanUrl = src;
-  document.querySelector("#uploaded-plan").src = src;
+  document.querySelector("#source-plan-layer").setAttribute("href", src);
   board.style.aspectRatio = aspectRatio;
   board.classList.add("has-upload");
 }
@@ -1024,14 +1144,6 @@ function roomName(match, count) {
   return match.label;
 }
 
-function buildFallbackDetection(reason = "Typical room size - confirmation required") {
-  return [
-    { key: "living", type: "living", name: "Living room", width: 5.2, depth: 4.5, confidence: "low", source: reason, focus: initialRoomData.living.focus },
-    { key: "dining", type: "dining", name: "Dining room", width: 3.8, depth: 3.2, confidence: "low", source: reason, focus: initialRoomData.dining.focus },
-    { key: "bedroom", type: "bedroom", name: "Main bedroom", width: 4, depth: 3.8, confidence: "low", source: reason, focus: initialRoomData.bedroom.focus },
-  ];
-}
-
 async function analyseFloorPlan(file) {
   setAnalysisStatus(7, "Preparing your floor plan...", "Improving contrast before reading room names and measurements.");
   const knownProfile = knownPlanProfileFor(file);
@@ -1075,17 +1187,15 @@ async function analyseFloorPlan(file) {
     );
   } catch (error) {
     console.warn("Floor-plan OCR unavailable", error);
-    detectedRooms = buildFallbackDetection("Typical room size - OCR unavailable");
-    const localFileMode = window.location.protocol === "file:";
+    detectedRooms = [];
+    editorState = createEditorState([]);
     setAnalysisStatus(
       100,
       "Text recognition could not start",
-      localFileMode
-        ? "Local-file mode blocked the OCR engine. Use the published HomeVerse page, then upload the plan again."
-        : "Check your internet connection, then use Scan again. You can still confirm the suggested dimensions manually.",
+      "Automatic extraction could not produce reliable geometry. Calibrate the source, then draw walls manually.",
       "warning"
     );
-    renderDetectionDialog();
+    setWorkflowState("calibrate-primary");
     return;
   } finally {
     if (worker) await worker.terminate();
@@ -1122,11 +1232,7 @@ async function analyseFloorPlan(file) {
       if (!plausible) continue;
       confidence = "medium";
       source = "820mm door scale + detected walls";
-    } else {
-      [width, depth] = defaultRoomSizes[match.type] || [3.5, 3.2];
-      confidence = "low";
-      source = "Typical room size - confirmation required";
-    }
+    } else continue;
 
     const focus = pixelBox
       ? {
@@ -1149,9 +1255,13 @@ async function analyseFloorPlan(file) {
     });
   }
 
-  detectedRooms = rooms.length
-    ? rooms
-    : buildFallbackDetection("Room labels not clear - manual confirmation required");
+  detectedRooms = rooms;
+  if (!rooms.length) {
+    editorState = createEditorState([]);
+    setAnalysisStatus(100, "Automatic extraction could not produce reliable geometry", "Calibrate the source, then draw walls manually.", "warning");
+    setWorkflowState("calibrate-primary");
+    return;
+  }
   const directCount = detectedRooms.filter((room) => room.confidence === "high").length;
   setAnalysisStatus(
     100,
@@ -1256,7 +1366,7 @@ async function handleFile(file) {
   if (uploadedPlanUrl?.startsWith("blob:")) URL.revokeObjectURL(uploadedPlanUrl);
   if (file.type.startsWith("image/")) {
     uploadedPlanUrl = URL.createObjectURL(file);
-    document.querySelector("#uploaded-plan").src = uploadedPlanUrl;
+    document.querySelector("#source-plan-layer").setAttribute("href", uploadedPlanUrl);
     board.classList.add("has-upload");
   } else {
     board.classList.remove("has-upload");
@@ -1264,11 +1374,16 @@ async function handleFile(file) {
   }
 
   document.querySelector("#analysis-state").textContent = "Reading plan...";
+  model = createPlanModel();
+  editorState = createEditorState();
+  referencePoints = [];
+  setWorkflowState("calibrate-primary");
   analyseFloorPlan(file).catch((error) => {
     console.error(error);
-    detectedRooms = buildFallbackDetection("Analysis failed - manual confirmation required");
-    setAnalysisStatus(100, "Plan needs confirmation", "Automatic analysis could not complete. Review the suggested rooms.", "warning");
-    renderDetectionDialog();
+    detectedRooms = [];
+    editorState = createEditorState([]);
+    setAnalysisStatus(100, "Automatic extraction could not produce reliable geometry", "Calibrate the source, then draw walls manually.", "warning");
+    setWorkflowState("calibrate-primary");
   });
 }
 
@@ -1313,6 +1428,84 @@ layer.addEventListener("click", (event) => {
   renderPlacements();
 });
 board.addEventListener("click", addCalibrationPoint);
+document.querySelector("#plan-canvas").addEventListener("click", (event) => {
+  if (!uploadedPlanUrl || calibration.active) return;
+  const candidate = event.target.closest("[data-candidate-id]");
+  if (candidate) {
+    selectedCandidateId = candidate.dataset.candidateId;
+    renderArchitecturalPlan(model, editorState);
+    return;
+  }
+  const point = sourcePoint(event);
+  if (workflowState === "calibrate-primary" || workflowState === "calibrate-secondary") {
+    referencePoints = [...referencePoints.slice(-1), point];
+    document.querySelector("#calibration-result").textContent = referencePoints.length === 2
+      ? "Reference selected. Enter its printed length."
+      : "First endpoint selected.";
+    return;
+  }
+  if (workflowState === "review-vector" && model.sourceTransform) {
+    if (!manualWallStart) {
+      manualWallStart = point;
+      document.querySelector("#calibration-result").textContent = "Wall start selected. Click its endpoint.";
+      return;
+    }
+    const scale = model.sourceTransform.pixelsPerMillimetre;
+    const next = {
+      id: `wall-manual-${Date.now()}`,
+      type: "wall",
+      geometry: {
+        a: { x: manualWallStart.x / scale, y: manualWallStart.y / scale },
+        b: { x: point.x / scale, y: point.y / scale },
+        thickness: 90,
+      },
+      confidence: "manual",
+      confirmed: false,
+    };
+    editorState = createEditorState([...editorState.candidates, next]);
+    manualWallStart = null;
+    document.querySelector("#calibration-result").textContent = "Manual wall added. Confirm or delete the orange candidate.";
+    syncReviewedCandidates();
+  }
+});
+
+document.querySelector("#save-reference").addEventListener("click", () => {
+  try {
+    commitReference(
+      document.querySelector("#calibration-value").value,
+      document.querySelector("#calibration-unit").value,
+    );
+  } catch (error) {
+    document.querySelector("#calibration-result").textContent = error.message;
+  }
+});
+document.querySelector("#vector-toolbar").addEventListener("click", (event) => {
+  const view = event.target.closest("[data-plan-view]")?.dataset.planView;
+  if (view) {
+    editorState = reduceEditor(editorState, { type: "set-view", view });
+    renderArchitecturalPlan(model, editorState);
+  }
+});
+document.querySelector("#source-opacity").addEventListener("input", (event) => {
+  editorState = reduceEditor(editorState, { type: "set-opacity", value: Number(event.target.value) });
+  renderArchitecturalPlan(model, editorState);
+});
+document.querySelector("#confirm-candidate").addEventListener("click", () => {
+  if (!selectedCandidateId) return;
+  editorState = reduceEditor(editorState, { type: "confirm", id: selectedCandidateId });
+  syncReviewedCandidates();
+});
+document.querySelector("#delete-candidate").addEventListener("click", () => {
+  if (!selectedCandidateId) return;
+  editorState = reduceEditor(editorState, { type: "delete", id: selectedCandidateId });
+  selectedCandidateId = null;
+  syncReviewedCandidates();
+});
+document.querySelector("#undo-vector-edit").addEventListener("click", () => {
+  editorState = reduceEditor(editorState, { type: "undo" });
+  syncReviewedCandidates();
+});
+document.querySelector("#continue-to-furniture").addEventListener("click", () => setWorkflowState("furnish"));
 
 document.addEventListener("keydown", (event) => {
   if ((event.key === "Delete" || event.key === "Backspace") && selectedUid && !event.target.matches("input")) {
@@ -1394,3 +1587,5 @@ document.querySelector("#reset-plan").addEventListener("click", () => {
 
 loadRoomData();
 renderRoom();
+setWorkflowState("upload");
+renderArchitecturalPlan(model, editorState);

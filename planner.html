@@ -95,6 +95,23 @@
         </div>
         <div class="library-list" id="library-list"></div>
       </section>
+      <section id="calibration-panel" class="calibration-panel">
+        <strong>Confirm drawing scale</strong>
+        <p id="calibration-instructions">Upload a plan, then click two endpoints of a printed dimension.</p>
+        <label>Known length
+          <span class="calibration-inputs">
+            <input id="calibration-value" type="number" min="0" step="any">
+            <select id="calibration-unit" required>
+              <option value="mm">mm</option>
+              <option value="cm">cm</option>
+              <option value="m">m</option>
+            </select>
+          </span>
+        </label>
+        <button id="save-reference" type="button">Use this reference</button>
+        <p id="calibration-result" role="status"></p>
+        <ul id="workflow-blockers"></ul>
+      </section>
     </aside>
 
     <section class="workspace-panel">
@@ -113,26 +130,23 @@
 
       <div class="plan-viewport" id="plan-viewport">
         <div class="plan-board" id="plan-board">
-          <svg class="sample-plan" id="sample-plan" viewBox="0 0 900 680" role="img" aria-label="Sample three-bedroom home floor plan">
-            <rect x="24" y="24" width="852" height="632" rx="3" fill="#fbfaf6" stroke="#273d36" stroke-width="8"/>
-            <path d="M24 390H560M560 24V656M560 270H876M300 390V656" fill="none" stroke="#273d36" stroke-width="7"/>
-            <path d="M84 390v-8a58 58 0 0 1 58-58h8M560 330h8a55 55 0 0 1 55 55v5M300 470h-8a56 56 0 0 0-56 56v8" fill="none" stroke="#b6bdb8" stroke-width="4"/>
-            <path d="M120 20h190M625 20h170M872 110v100M872 450v120" stroke="#9ab9ad" stroke-width="12"/>
-            <g fill="#68736f" font-family="DM Sans, sans-serif">
-              <text x="72" y="86" font-size="22" font-weight="700">LIVING ROOM</text>
-              <text x="72" y="113" font-size="16">5.2 x 4.5m</text>
-              <text x="610" y="85" font-size="19" font-weight="700">DINING</text>
-              <text x="610" y="110" font-size="15">3.8 x 3.2m</text>
-              <text x="610" y="330" font-size="19" font-weight="700">MAIN BEDROOM</text>
-              <text x="610" y="355" font-size="15">4.0 x 3.8m</text>
-              <text x="350" y="450" font-size="17" font-weight="700">HALL</text>
-              <text x="74" y="455" font-size="17" font-weight="700">BEDROOM 2</text>
-            </g>
+          <div id="vector-toolbar" class="vector-toolbar" aria-label="Plan drawing controls">
+            <button type="button" data-plan-view="vector">Redrawn</button>
+            <button type="button" data-plan-view="source">Original</button>
+            <button type="button" data-plan-view="overlay" aria-pressed="true">Overlay</button>
+            <label>Original opacity <input id="source-opacity" type="range" min="0" max="1" step=".05" value=".42"></label>
+            <button id="confirm-candidate" type="button">Confirm</button>
+            <button id="delete-candidate" type="button">Delete</button>
+            <button id="undo-vector-edit" type="button">Undo</button>
+          </div>
+          <svg id="plan-canvas" viewBox="0 0 900 680" role="img" aria-label="Floor plan editor">
+            <image id="source-plan-layer" width="900" height="680" preserveAspectRatio="xMidYMid meet"></image>
+            <g id="vector-plan-layer"></g>
+            <g id="fixture-layer"></g>
+            <g id="furniture-layer"></g>
+            <g id="measurement-layer" viewBox="0 0 100 100"></g>
           </svg>
-          <img class="uploaded-plan" id="uploaded-plan" alt="Uploaded floor plan">
-          <svg class="annotation-layer" id="annotation-layer" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
           <div class="room-focus" id="room-focus" aria-hidden="true"></div>
-          <div class="furniture-layer" id="furniture-layer"></div>
           <div class="clearance-guide" id="clearance-guide">
             <span></span>
             <strong>1200mm clear</strong>
@@ -145,6 +159,7 @@
         <span><i class="rotate-icon"></i> Double-click to rotate</span>
         <span><kbd>Del</kbd> Remove selected item</span>
       </div>
+      <button id="continue-to-furniture" class="continue-button" type="button" disabled>Continue to furniture</button>
     </section>
 
     <aside class="advice-panel">
@@ -257,6 +272,6 @@
   </dialog>
 
   <script src="products.js"></script>
-  <script src="planner.js"></script>
+  <script type="module" src="planner.js"></script>
 </body>
 </html>
