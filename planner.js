@@ -1,5 +1,5 @@
 import { calibrationFromReference, validateCalibration } from "./plan-calibration.js";
-import { closedRoomFromWalls, createPlanModel, removeFurniture, upsertFurniture, validatePlanModel } from "./plan-model.js";
+import { closedRoomFromWalls, createPlanModel, removeFurniture, roomPolygonFromDetection, upsertFurniture, validatePlanModel } from "./plan-model.js";
 import { buildVectorCandidates } from "./plan-vectorizer.js";
 import { createEditorState, editorReadiness, reduceEditor } from "./plan-editor-state.js";
 
@@ -81,11 +81,7 @@ function rebuildExtractedCandidates() {
 function setWorkflowState(name) {
   workflowState = name;
   document.body.dataset.workflow = name;
-  const validation = validatePlanModel(model);
-  document.querySelector("#workflow-blockers").innerHTML = validation.reasons
-    .map((reason) => `<li>${reason}</li>`).join("");
-  document.querySelector("#continue-to-furniture").disabled = !validation.valid;
-  document.querySelector(".furniture-library").inert = !validation.valid;
+  evaluateWorkflowGate();
   document.querySelector("#calibration-instructions").textContent = name === "calibrate-primary"
     ? "Click both endpoints of a printed dimension, then enter its value and unit."
     : name === "calibrate-secondary"
@@ -95,6 +91,15 @@ function setWorkflowState(name) {
         : name === "furnish"
           ? "Scale and geometry are verified. Add furniture in millimetres."
           : "Upload a floor plan to begin.";
+}
+
+function evaluateWorkflowGate() {
+  const validation = validatePlanModel(model);
+  document.querySelector("#workflow-blockers").innerHTML = validation.reasons
+    .map((reason) => `<li>${reason}</li>`).join("");
+  document.querySelector("#continue-to-furniture").disabled = !validation.valid;
+  document.querySelector(".furniture-library").inert = !validation.valid;
+  return validation;
 }
 
 function commitReference(value, unit) {
@@ -178,11 +183,15 @@ function renderArchitecturalPlan(plan, state) {
   document.querySelectorAll("[data-plan-view]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.planView === state.view));
   });
+  const readiness = editorReadiness(state);
+  const completeReview = document.querySelector("#complete-vector-review");
+  completeReview.disabled = workflowState !== "review-vector" || !readiness.ready || state.reviewComplete;
+  completeReview.textContent = state.reviewComplete ? "Vector review complete" : "Complete vector review";
 }
 
 function syncReviewedCandidates() {
   const readiness = editorReadiness(editorState);
-  model.candidatesReviewed = readiness.ready;
+  model.candidatesReviewed = readiness.ready && editorState.reviewComplete;
   model.walls = editorState.candidates
     .filter((item) => item.type === "wall" && item.confirmed)
     .map((item) => ({ id: item.id, ...structuredClone(item.geometry), confirmed: true }));
@@ -199,27 +208,19 @@ function syncReviewedCandidates() {
   renderArchitecturalPlan(model, editorState);
 }
 
-function detectedRoomPolygon(detected) {
-  const scale = model.sourceTransform?.pixelsPerMillimetre;
-  if (!scale) return [];
-  if (detected.pixelBox) {
-    const { left, right, top, bottom } = detected.pixelBox;
-    return [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }]
-      .map(({ x, y }) => ({ x: x / scale, y: y / scale }));
-  }
-  const canvas = document.querySelector("#plan-canvas").viewBox.baseVal;
-  const percentPoints = polygonPoints(detected.polygon || rectToPolygon(detected.focus));
-  return percentPoints.map(([x, y]) => ({ x: x / 100 * canvas.width / scale, y: y / 100 * canvas.height / scale }));
-}
-
 function syncDetectedRoomsToModel() {
   if (model.calibration?.status !== "pass") return;
+  const canvas = document.querySelector("#plan-canvas").viewBox.baseVal;
   model.rooms = detectedRooms.map((room, index) => ({
     id: `room-${index + 1}`,
     name: room.name,
     closed: true,
     confirmed: true,
-    polygon: detectedRoomPolygon(room),
+    polygon: roomPolygonFromDetection({
+      detected: room,
+      pixelsPerMillimetre: model.sourceTransform.pixelsPerMillimetre,
+      canvas,
+    }),
   })).filter((room) => room.polygon.length >= 3);
   setWorkflowState("review-vector");
 }
@@ -1598,6 +1599,12 @@ document.querySelector("#delete-candidate").addEventListener("click", () => {
 document.querySelector("#undo-vector-edit").addEventListener("click", () => {
   editorState = reduceEditor(editorState, { type: "undo" });
   syncReviewedCandidates();
+});
+document.querySelector("#complete-vector-review").addEventListener("click", () => {
+  if (!editorReadiness(editorState).ready) return;
+  editorState = reduceEditor(editorState, { type: "complete-review" });
+  syncReviewedCandidates();
+  evaluateWorkflowGate();
 });
 document.querySelector("#continue-to-furniture").addEventListener("click", () => {
   if (!validatePlanModel(model).valid) return;

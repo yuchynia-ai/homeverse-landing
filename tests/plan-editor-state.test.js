@@ -67,3 +67,13 @@ test("adding a manual candidate preserves view, opacity, and undo history", () =
   assert.deepEqual(added.candidates.at(-1), candidate);
   assert.deepEqual(reduceEditor(added, { type: "undo" }), dimmed);
 });
+
+test("vector review requires an explicit completion action even when candidates are empty", () => {
+  const empty = createEditorState([]);
+  assert.equal(editorReadiness(empty).ready, true);
+  assert.equal(empty.reviewComplete, false);
+
+  const completed = reduceEditor(empty, { type: "complete-review" });
+  assert.equal(completed.reviewComplete, true);
+  assert.equal(reduceEditor(createEditorState(candidates), { type: "complete-review" }).reviewComplete, false);
+});

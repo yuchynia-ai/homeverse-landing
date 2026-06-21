@@ -9,6 +9,7 @@ import {
 } from "../plan-model.js";
 import * as planModelApi from "../plan-model.js";
 import { calibrationFromReference, validateCalibration } from "../plan-calibration.js";
+import { createEditorState, reduceEditor } from "../plan-editor-state.js";
 
 test("round-trips millimetre geometry without drift", () => {
   const model = createPlanModel();
@@ -95,4 +96,29 @@ test("V2 furniture helpers update movement and rotation then remove the item", (
   assert.deepEqual(initial.furniture, []);
   assert.deepEqual(moved.furniture, [{ id: "chair-1", x: 350, y: 420, width: 900, depth: 800, rotation: 90 }]);
   assert.deepEqual(planModelApi.removeFurniture(moved, "chair-1").furniture, []);
+});
+
+test("confirmed detected room plus explicit empty review and valid scale reaches furnishing", () => {
+  const editor = reduceEditor(createEditorState([]), { type: "complete-review" });
+  const model = createPlanModel();
+  model.calibration = { status: "pass" };
+  model.rooms = [{ id: "room-1", closed: true, confirmed: true, polygon: [{ x: 0, y: 0 }, { x: 3000, y: 0 }, { x: 0, y: 2500 }] }];
+  model.candidatesReviewed = editor.reviewComplete;
+
+  assert.equal(validatePlanModel(model).valid, true);
+});
+
+test("focus-only OCR detection cannot become a confirmed V2 room polygon", () => {
+  assert.equal(typeof planModelApi.roomPolygonFromDetection, "function");
+  assert.deepEqual(planModelApi.roomPolygonFromDetection({
+    detected: { focus: { left: 10, top: 10, width: 30, height: 20 } },
+    pixelsPerMillimetre: 0.2,
+    canvas: { width: 900, height: 680 },
+  }), []);
+
+  assert.equal(planModelApi.roomPolygonFromDetection({
+    detected: { polygon: "10,10 40,10 40,30 10,30" },
+    pixelsPerMillimetre: 0.2,
+    canvas: { width: 900, height: 680 },
+  }).length, 4);
 });

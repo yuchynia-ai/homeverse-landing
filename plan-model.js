@@ -95,3 +95,22 @@ export function closedRoomFromWalls(walls, tolerance = 30) {
   if (current !== start || polygon.length !== walls.length) return null;
   return { id: "room-manual-1", closed: true, confirmed: true, polygon };
 }
+
+export function roomPolygonFromDetection({ detected, pixelsPerMillimetre, canvas }) {
+  if (!Number.isFinite(pixelsPerMillimetre) || pixelsPerMillimetre <= 0) return [];
+  if (detected?.pixelBox) {
+    const { left, right, top, bottom } = detected.pixelBox;
+    if (![left, right, top, bottom].every(Number.isFinite) || right <= left || bottom <= top) return [];
+    return [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }]
+      .map(({ x, y }) => ({ x: x / pixelsPerMillimetre, y: y / pixelsPerMillimetre }));
+  }
+  const raw = detected?.polygon;
+  const percentPoints = Array.isArray(raw)
+    ? raw.map(({ x, y }) => [x, y])
+    : String(raw || "").trim().split(/\s+/).map((point) => point.split(",").map(Number));
+  if (!canvas || percentPoints.length < 3 || percentPoints.some((point) => point.length !== 2 || !point.every(Number.isFinite))) return [];
+  return percentPoints.map(([x, y]) => ({
+    x: x / 100 * canvas.width / pixelsPerMillimetre,
+    y: y / 100 * canvas.height / pixelsPerMillimetre,
+  }));
+}

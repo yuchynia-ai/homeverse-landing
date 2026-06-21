@@ -9,12 +9,24 @@ test("planner exposes calibration and vector review controls", () => {
   assert.match(html, /id="calibration-panel"/);
   assert.match(html, /<select[^>]+id="calibration-unit"[^>]+required/);
   assert.match(html, /id="vector-toolbar"/);
+  assert.match(html, /id="complete-vector-review"/);
   for (const view of ["vector", "source", "overlay"]) {
     assert.match(html, new RegExp(`data-plan-view="${view}"`));
   }
   assert.match(html, /id="source-plan-layer"/);
   assert.match(html, /id="vector-plan-layer"/);
   assert.match(html, /<script[^>]+type="module"[^>]+src="planner\.js"/);
+});
+
+test("empty vector review is completed explicitly and reevaluates the workflow gate", () => {
+  assert.match(script, /complete-vector-review/);
+  assert.match(script, /type:\s*"complete-review"/);
+  assert.match(script, /evaluateWorkflowGate\(\)/);
+  assert.doesNotMatch(script, /candidatesReviewed\s*=\s*readiness\.ready\s*;/);
+});
+
+test("focus placeholder rectangles never become confirmed V2 room polygons", () => {
+  assert.doesNotMatch(script, /rectToPolygon\(detected\.focus\)/);
 });
 
 test("planner vectorizes OCR geometry and exposes a reachable closed-room transition", () => {
