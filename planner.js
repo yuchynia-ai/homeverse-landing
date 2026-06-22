@@ -488,7 +488,11 @@ function renderFurnitureBoard(scope = "room") {
   furnitureBoard.innerHTML = roomEntries.map(([roomId, room]) => {
     const placed = model.furniture.filter((item) => item.roomId === roomId);
     const counts = placed.reduce((map, item) => map.set(item.productId, (map.get(item.productId) || 0) + 1), new Map());
-    const placedCards = placed.map((item) => furnitureCardMarkup({ product: productById(item.productId), item, quantity: counts.get(item.productId) })).join("");
+    const placedCards = placed
+      .map((item) => ({ item, product: productById(item.productId) }))
+      .filter((entry) => entry.product)
+      .map(({ item, product }) => furnitureCardMarkup({ product, item, quantity: counts.get(item.productId) }))
+      .join("");
     const placedIds = new Set(placed.map((item) => item.productId));
     const candidateCards = (room.productIds || []).filter((id) => !placedIds.has(id)).map(productById).filter(Boolean)
       .map((product) => furnitureCardMarkup({ product, quantity: 0 })).join("");

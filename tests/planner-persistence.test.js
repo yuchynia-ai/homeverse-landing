@@ -27,6 +27,20 @@ test("V2 plan round-trips through storage", () => {
   });
 });
 
+test("V2 recovery keeps available furniture and drops retired products", () => {
+  const model = createPlanModel();
+  model.furniture = [
+    { id: "chair-1", productId: "34913", roomId: "living", cx: 1000, cy: 1200, width: 900, depth: 800, rotation: 0 },
+    { id: "chair-retired", productId: "retired", roomId: "living", cx: 2200, cy: 1200, width: 900, depth: 800, rotation: 0 },
+  ];
+  const storage = memoryStorage({ homeversePlanV2: JSON.stringify(model) });
+
+  const result = loadPlanState(storage, new Map([["34913", { id: "34913" }]]));
+
+  assert.deepEqual(result.model.furniture, [model.furniture[0]]);
+  assert.equal(result.migrated, false);
+});
+
 test("corrupt V2 is removed and recovers to a fresh plan", () => {
   const storage = memoryStorage({ homeversePlanV2: "{broken" });
 
@@ -123,4 +137,10 @@ test("restored confirmed walls are rendered even without transient editor candid
 
   assert.match(script, /const wallMarkup = plan\.walls\.filter/);
   assert.match(script, /vectorLayer\.innerHTML = wallMarkup \+ roomMarkup/);
+});
+
+test("furniture board skips unknown products if runtime state drifts", async () => {
+  const script = await readFile(new URL("../planner.js", import.meta.url), "utf8");
+
+  assert.match(script, /const placedCards = placed[\s\S]*?filter\(\(entry\) => entry\.product\)[\s\S]*?furnitureCardMarkup/);
 });

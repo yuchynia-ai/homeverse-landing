@@ -12,7 +12,9 @@ export function loadPlanState(storage, productsById) {
   const current = storage.getItem(V2_KEY);
   if (current) {
     try {
-      return { model: parsePlan(current), retainedProductIds: [], migrated: false };
+      const model = parsePlan(current);
+      model.furniture = model.furniture.filter((item) => productsById.has(item.productId));
+      return { model, retainedProductIds: [], migrated: false };
     } catch {
       storage.removeItem(V2_KEY);
     }
