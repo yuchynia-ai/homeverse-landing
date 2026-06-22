@@ -1,3 +1,5 @@
+import { calibrationFromReference } from "./plan-calibration.js";
+
 export const PLAN_VERSION = 2;
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -36,6 +38,21 @@ function calibrationIsVerified(model) {
   return true;
 }
 
+function reviewSnapshotConsistent(model) {
+  const review = model.editorReview;
+  if (!review || model.candidatesReviewed !== review.reviewComplete) return false;
+  if (!review.reviewComplete) return model.candidatesReviewed === false;
+  if (!review.candidates.every((candidate) => candidate.confirmed)) return false;
+  return review.candidates.every((candidate) => {
+    const collection = candidate.type === "wall" ? model.walls
+      : ["door", "window", "opening"].includes(candidate.type) ? model.openings
+        : candidate.type === "fixture" ? model.fixtures : [];
+    return collection.some((element) => element.id === candidate.id && element.confirmed === true
+      && Object.entries(candidate.geometry).every(([key, value]) =>
+        JSON.stringify(element[key] ?? element.geometry?.[key]) === JSON.stringify(value)));
+  });
+}
+
 export function createPlanModel() {
   return {
     version: PLAN_VERSION,
@@ -60,7 +77,7 @@ export function validatePlanModel(model) {
   if (!model.rooms.some((room) => room.confirmed && room.closed)) {
     reasons.push("No closed room is confirmed");
   }
-  if (!model.candidatesReviewed) {
+  if (!model.candidatesReviewed || !reviewSnapshotConsistent(model)) {
     reasons.push("Vector candidates require review");
   }
 
@@ -76,6 +93,11 @@ export function parsePlan(json) {
 
   if (model.version !== PLAN_VERSION) {
     throw new Error("Unsupported plan version");
+  }
+
+  if (!Object.hasOwn(model, "editorReview")) {
+    model.editorReview = null;
+    model.candidatesReviewed = false;
   }
 
   if (!isRecord(model)
@@ -123,30 +145,27 @@ export function parsePlan(json) {
       || finitePolygon(fixture.polygon || fixture.points || fixture.geometry?.points)));
   if (!validFixtures) throw new Error("Invalid fixture geometry");
 
-  if (model.calibration) {
-    const references = [model.calibration.primary, model.calibration.secondary || model.calibration.inferred].filter(Boolean);
-    if (references.some((reference) => !isRecord(reference)
-      || !Number.isFinite(reference.pixelsPerMillimetre)
-      || reference.pixelsPerMillimetre <= 0)) throw new Error("Invalid calibration geometry");
-  }
-  if (model.sourceTransform && (!Number.isFinite(model.sourceTransform.pixelsPerMillimetre)
-    || model.sourceTransform.pixelsPerMillimetre <= 0
+  if (model.sourceTransform && ((model.calibration?.status !== "pass"
+    && (!Number.isFinite(model.sourceTransform.pixelsPerMillimetre) || model.sourceTransform.pixelsPerMillimetre <= 0))
     || ![model.sourceTransform.originX ?? 0, model.sourceTransform.originY ?? 0].every(Number.isFinite))) {
     throw new Error("Invalid source transform");
   }
+  if (model.editorReview && !reviewSnapshotConsistent(model)) {
+    model.candidatesReviewed = false;
+    model.editorReview = { ...model.editorReview, reviewComplete: false };
+  }
   if (model.calibration?.status === "pass") {
-    const factors = { mm: 1, cm: 10, m: 1000 };
     const rawReferences = [model.calibration.primary, model.calibration.secondary || model.calibration.inferred];
     if (!model.sourceTransform) throw new Error("Valid source transform is required for restored calibration");
     const references = rawReferences.map((reference) => {
-      if (!isRecord(reference) || !Object.hasOwn(factors, reference.unit)
-        || !Number.isFinite(reference.pixelLength) || reference.pixelLength <= 0
-        || !Number.isFinite(reference.millimetres) || reference.millimetres <= 0
-        || !Number.isFinite(reference.inputValue) || reference.inputValue <= 0
-        || Math.abs(reference.inputValue * factors[reference.unit] - reference.millimetres) > 1e-6) {
-        throw new Error("Invalid calibration reference fields");
-      }
-      return { ...reference, pixelsPerMillimetre: reference.pixelLength / reference.millimetres };
+      if (!isRecord(reference)) throw new Error("Invalid calibration reference fields");
+      const recalculated = calibrationFromReference({
+        pixelLength: reference.pixelLength,
+        value: reference.inputValue,
+        unit: reference.unit,
+      });
+      if (Math.abs(recalculated.millimetres - reference.millimetres) > 1e-6) throw new Error("Invalid calibration reference fields");
+      return recalculated;
     });
     const [left, right] = references.map((reference) => reference.pixelsPerMillimetre);
     const errorPercent = Math.abs(left - right) / ((left + right) / 2) * 100;

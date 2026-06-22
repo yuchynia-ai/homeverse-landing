@@ -11,6 +11,11 @@ import * as planModelApi from "../plan-model.js";
 import { calibrationFromReference, validateCalibration } from "../plan-calibration.js";
 import { createEditorState, reduceEditor } from "../plan-editor-state.js";
 
+function completeEmptyReview(model) {
+  model.candidatesReviewed = true;
+  model.editorReview = { candidates: [], reviewComplete: true, view: "overlay", sourceOpacity: 0.42 };
+}
+
 test("round-trips millimetre geometry without drift", () => {
   const model = createPlanModel();
   model.walls.push({
@@ -49,7 +54,7 @@ test("a calibrated reviewed closed room makes furnishing reachable", () => {
   const model = createPlanModel();
   model.calibration = { status: "pass", pixelsPerMillimetre: 0.2 };
   model.rooms = [{ id: "room-1", closed: true, confirmed: true, polygon: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }] }];
-  model.candidatesReviewed = true;
+  completeEmptyReview(model);
 
   assert.deepEqual(validatePlanModel(model), { valid: true, reasons: [] });
 });
@@ -64,7 +69,7 @@ test("confirmed closed wall review derives the V2 room required for furnishing",
   ]);
   const model = createPlanModel();
   model.calibration = { status: "pass" };
-  model.candidatesReviewed = true;
+  completeEmptyReview(model);
   model.rooms = [room];
 
   assert.equal(room.closed, true);
@@ -78,7 +83,7 @@ test("furnishing stays blocked after one reference and opens after a matching se
   const primary = calibrationFromReference({ pixelLength: 600, value: 3000, unit: "mm" });
   model.calibration = validateCalibration({ primary });
   model.rooms = [{ id: "room-1", closed: true, confirmed: true, polygon: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 0, y: 3000 }] }];
-  model.candidatesReviewed = true;
+  completeEmptyReview(model);
   assert.equal(validatePlanModel(model).valid, false);
 
   const secondary = calibrationFromReference({ pixelLength: 800, value: 400, unit: "cm" });
@@ -104,6 +109,7 @@ test("confirmed detected room plus explicit empty review and valid scale reaches
   model.calibration = { status: "pass" };
   model.rooms = [{ id: "room-1", closed: true, confirmed: true, polygon: [{ x: 0, y: 0 }, { x: 3000, y: 0 }, { x: 0, y: 2500 }] }];
   model.candidatesReviewed = editor.reviewComplete;
+  model.editorReview = { candidates: editor.candidates, reviewComplete: editor.reviewComplete, view: editor.view, sourceOpacity: editor.sourceOpacity };
 
   assert.equal(validatePlanModel(model).valid, true);
 });

@@ -22,6 +22,7 @@ const validModel = () => ({
     { x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 4000 }, { x: 0, y: 4000 },
   ] }],
   candidatesReviewed: true,
+  editorReview: { candidates: [], reviewComplete: true, view: "overlay", sourceOpacity: 0.42 },
 });
 
 test("source pixels map through 2x bitmap analysis and centred SVG letterboxing", () => {
@@ -78,6 +79,7 @@ test("restored V2 recomputes calibration and rejects inconsistent numeric geomet
 
 test("legacy restored architectural elements reconstruct candidates but require review again", () => {
   const model = validModel();
+  model.editorReview = null;
   model.walls = [{ id: "w1", a: { x: 0, y: 0 }, b: { x: 1000, y: 0 }, thickness: 90, confirmed: true }];
   const state = restoreEditorState(model);
   assert.equal(state.candidates.length, 1);

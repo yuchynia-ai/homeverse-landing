@@ -7,8 +7,8 @@ import { furniturePolygon, polygonInside, polygonInteriorPoint, polygonsIntersec
 import { fixtureCollisionIssues, mirrorLegacyFromV2, rotateItemKeepingCentre, selectFurnitureSymbol } from "./furniture-workflow.js";
 import { loadPlanState, savePlanState } from "./plan-persistence.js";
 import { createSourceSvgTransform } from "./plan-transform.js";
-import { calculateClearance } from "./plan-clearance.js";
 import { mutateFurniture, roomKeyForFurniture } from "./plan-operations.js";
+import { analyseRoomPlan } from "./plan-analysis.js";
 
 const products = window.HOMEVERSE_PRODUCTS || [];
 const productsById = new Map(products.map((product) => [product.id, product]));
@@ -963,26 +963,20 @@ function updateSelection() {
 }
 
 function computeAnalysis() {
-  const room = roomData[activeRoom];
-  const items = placements.filter((item) => item.room === activeRoom);
-  const placementWarnings = items.flatMap((item) =>
-    placementIssues(item, room).map((issue) => ({
-      item,
-      issue,
-      product: productById(item.productId),
-    }))
-  );
-  const coverage = Math.round(items.reduce((sum, item) => sum + item.w * item.h, 0) / (room.focus.width * room.focus.height) * 100);
+  const v2Room = activeV2Room();
+  const v2Items = model.furniture.filter((item) => itemBelongsToRoom(item, activeRoom));
+  v2Items.forEach((item) => { item.issues = furnitureIssues(item); });
+  const analysis = analyseRoomPlan({ room: v2Room, furniture: v2Items, walls: model.walls, fixtures: model.fixtures });
+  const items = analysis.items;
+  const coverage = Math.round(analysis.coverage);
+  const placementWarnings = analysis.placementWarnings.map((warning) => {
+    const item = items.find((candidate) => candidate.id === warning.itemId);
+    return { item, issue: warning.issue, product: productById(item?.productId) };
+  });
   const sofa = items.find((item) => productById(item.productId)?.category === "Sofa");
   const dining = items.find((item) => productById(item.productId)?.category === "Dining Table");
   const bed = items.find((item) => productById(item.productId)?.category === "Bed");
-
-  const v2Items = model.furniture.filter((item) => itemBelongsToRoom(item, activeRoom));
-  const v2Room = activeV2Room();
-  const measuredClearances = v2Items.map((item) => calculateClearance({
-    item, room: v2Room, walls: model.walls, fixtures: model.fixtures, furniture: v2Items,
-  }).minimumMillimetres).filter(Number.isFinite);
-  const walkway = measuredClearances.length ? Math.max(0, Math.round(Math.min(...measuredClearances))) : 0;
+  const walkway = analysis.nearestClearance === null ? null : Math.round(analysis.nearestClearance);
 
   let score = 95;
   score -= Math.max(0, coverage - 34) * 1.3;
@@ -1029,8 +1023,8 @@ function updateAnalysis() {
   document.querySelector("#score-ring").style.background =
     `conic-gradient(var(--lime) 0 ${score}%, #dfe4df ${score}%)`;
   document.querySelector("#score-ring span").textContent = score >= 85 ? "Good" : score >= 70 ? "Review" : "Tight";
-  document.querySelector("#walkway-value").textContent = `${result.walkway}mm`;
-  document.querySelector("#walkway-status").textContent = "Nearest obstacle clearance";
+  document.querySelector("#walkway-value").textContent = result.walkway === null ? "—" : `${result.walkway}mm`;
+  document.querySelector("#walkway-status").textContent = result.walkway === null ? "Not available" : "Nearest obstacle clearance";
   document.querySelector("#coverage-value").textContent = `${result.coverage}%`;
   document.querySelector("#item-count").textContent = `${result.items.length} item${result.items.length === 1 ? "" : "s"}`;
   document.querySelector("#room-budget").textContent = roomData[activeRoom].name;
@@ -1051,8 +1045,8 @@ function updateAnalysis() {
     </div>
   `).join("");
   document.querySelector("#analysis-state").textContent = "Updated now";
-  document.querySelector("#clearance-guide strong").textContent = `${result.walkway}mm clear`;
-  document.querySelector("#clearance-guide").style.opacity = result.items.length ? "1" : "0";
+  document.querySelector("#clearance-guide strong").textContent = result.walkway === null ? "Not available" : `${result.walkway}mm clear`;
+  document.querySelector("#clearance-guide").style.opacity = result.walkway === null ? "0" : "1";
 }
 
 function pointerToPercent(event) {
@@ -1946,7 +1940,7 @@ document.querySelector("#download-summary").addEventListener("click", () => {
   const text = [
     `HomeVerse ${roomData[activeRoom].name} summary`,
     `Space score: ${result.score}/100`,
-    `Nearest obstacle clearance: ${result.walkway}mm (not a circulation-path assessment)`,
+    `Nearest obstacle clearance: ${result.walkway === null ? "Not available" : `${result.walkway}mm`} (not a circulation-path assessment)`,
     `Floor coverage: ${result.coverage}%`,
     "",
     ...result.insights.map((insight) => `- ${insight[1]}: ${insight[2]}`),

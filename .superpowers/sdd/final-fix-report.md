@@ -84,3 +84,33 @@ Focused final result: `node --test tests/final-fixes.test.js` — 8/8 pass.
 ### Remaining attention point
 
 “Nearest clearance” is a local minimum geometric separation. A future “main walkway” feature requires explicit entry/exit semantics plus navigable-free-space path analysis; this is intentionally outside the current implementation rather than inferred from obstacle distance.
+
+---
+
+## Third full-review correction wave
+
+### Additional finding map
+
+1. **Older V2 compatibility** — `parsePlan` now normalises a missing `editorReview` to `null` and forces `candidatesReviewed=false` before schema checks. Recognisable walls, rooms, fixtures, openings, and furniture remain intact and the user must review again.
+2. **Review snapshot invariants** — furnishing validation now requires `candidatesReviewed === editorReview.reviewComplete`. A completed review requires every candidate confirmed and every confirmed candidate id/type to have a confirmed counterpart in walls/openings/fixtures. Contradictory restored snapshots are conservatively downgraded to incomplete review while preserving valid model content.
+3. **Shared calibration rules** — restored references are rebuilt through `calibrationFromReference`, so the same ≥40px and 300–30000mm bounds, explicit-unit conversion, and positive finite rules apply at creation and restoration. Stored ppm is ignored and recomputed.
+4. **Pure V2 analysis** — added `plan-analysis.js`. Coverage is `sum(width × depth) / V2 polygon shoelace area`, which remains correct under furniture rotation and concave rooms. Warnings come from V2 `item.issues`; clearance uses the same V2 walls/fixtures/furniture geometry as the canvas. `computeAnalysis` no longer reads legacy placements, `roomData.focus`, or percentage collision helpers.
+5. **Unavailable clearance** — an empty room produces `nearestClearance=null`; UI and export render `—` / `Not available`, never `0mm`.
+6. **Concave fixtures** — clearance no longer sends arbitrary fixture polygons through convex-only SAT. It uses boundary segment distances plus bidirectional point-in-polygon containment, so concave fixture overlap/containment returns zero safely.
+
+### Third-wave RED/GREEN evidence
+
+- Initial focused RED: `ERR_MODULE_NOT_FOUND` for the new pure `plan-analysis.js` contract.
+- Full-suite RED after enforcing review invariants exposed five older tests that created `candidatesReviewed=true` without a matching editor snapshot; the fixtures were updated to represent a genuinely completed empty review.
+- Concave fixture, old-V2 compatibility, contradictory snapshot, 1px/10mm calibration, V2 concave-room coverage, V2 warnings, and unavailable-clearance regressions are all GREEN.
+
+### Third-wave verification
+
+- Focused third-review suite: 6/6 pass.
+- Full suite: 92/92 pass.
+- All project/test JavaScript files pass `node --check`.
+- `git diff --check` passes; `products.js` remains unchanged.
+
+### Remaining attention point
+
+Coverage is geometric footprint ratio, not a usability score. Nearest clearance remains a local obstacle measurement, not path availability.

@@ -1,4 +1,4 @@
-import { furniturePolygon, polygonsIntersect } from "./plan-geometry.js";
+import { furniturePolygon } from "./plan-geometry.js";
 import { fixtureFootprint } from "./furniture-workflow.js";
 
 const pointSegmentDistance = (point, a, b) => {
@@ -22,8 +22,19 @@ export const segmentDistance = (a, b, c, d) => segmentsIntersect(a, b, c, d) ? 0
   pointSegmentDistance(c, a, b), pointSegmentDistance(d, a, b),
 );
 const polygonDistance = (left, right) => {
-  if (polygonsIntersect(left, right)) return 0;
-  return Math.min(...segments(left).flatMap(([a, b]) => segments(right).map(([c, d]) => segmentDistance(a, b, c, d))));
+  const edgeDistance = Math.min(...segments(left).flatMap(([a, b]) => segments(right).map(([c, d]) => segmentDistance(a, b, c, d))));
+  if (edgeDistance === 0 || pointInPolygon(left[0], right) || pointInPolygon(right[0], left)) return 0;
+  return edgeDistance;
+};
+
+const pointInPolygon = (point, polygon) => {
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
+    const a = polygon[index], b = polygon[previous];
+    if ((a.y > point.y) !== (b.y > point.y)
+      && point.x < (b.x - a.x) * (point.y - a.y) / ((b.y - a.y) || 1e-9) + a.x) inside = !inside;
+  }
+  return inside;
 };
 
 export function calculateClearance({ item, room, walls = [], fixtures = [], furniture = [] }) {
