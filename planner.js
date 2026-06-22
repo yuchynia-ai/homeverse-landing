@@ -7,7 +7,7 @@ import { furniturePolygon, polygonInside, polygonInteriorPoint, polygonsIntersec
 import { fixtureCollisionIssues, fixtureFootprint, mirrorLegacyFromV2, rotateItemKeepingCentre, selectFurnitureSymbol } from "./furniture-workflow.js";
 import { loadPlanState, savePlanState } from "./plan-persistence.js";
 import { createSourceSvgTransform, wallStrokeWidth } from "./plan-transform.js";
-import { mutateFurniture, roomKeyForFurniture } from "./plan-operations.js";
+import { mutateFurniture, roomKeyForFurniture, roomTargetForKey } from "./plan-operations.js";
 import { analyseRoomPlan } from "./plan-analysis.js";
 
 const products = window.HOMEVERSE_PRODUCTS || [];
@@ -513,10 +513,10 @@ function escapeMarkup(value) {
   return String(value ?? "").replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-function furnitureCardMarkup({ product, item = null, quantity = 0 }) {
+function furnitureCardMarkup({ product, item = null, quantity = 0, candidateRoom = null }) {
   const placed = Boolean(item);
   return `<article class="furniture-photo-card${item?.id === selectedUid ? " selected" : ""}"
-    ${item ? `data-board-furniture-id="${escapeMarkup(item.id)}"` : `data-board-product-id="${escapeMarkup(product.id)}"`}
+    ${item ? `data-board-furniture-id="${escapeMarkup(item.id)}"` : `data-board-product-id="${escapeMarkup(product.id)}"${candidateRoom ? ` data-board-room-key="${escapeMarkup(candidateRoom.key)}" data-board-room-id="${escapeMarkup(candidateRoom.roomId)}"` : ""}`}
     tabindex="0" aria-label="${escapeMarkup(product.name)}">
     <img src="${escapeMarkup(product.image)}" alt="${escapeMarkup(product.name)}">
     <div><strong>${escapeMarkup(product.name)}</strong><small>${escapeMarkup(product.dimensions)}</small><small>${escapeMarkup(product.colour || "Colour not specified")}</small><small>Quantity: ${quantity || 1}</small></div>
@@ -533,6 +533,7 @@ function renderFurnitureBoard(scope = "room") {
   });
   const roomEntries = boardScope === "room" ? [[activeRoom, roomData[activeRoom]]] : Object.entries(roomData);
   furnitureBoard.innerHTML = roomEntries.map(([roomId, room]) => {
+    const candidateRoom = boardScope === "home" ? roomTargetForKey(model, roomId) : null;
     const placed = model.furniture.filter((item) => itemBelongsToRoom(item, roomId));
     const counts = placed.reduce((map, item) => map.set(item.productId, (map.get(item.productId) || 0) + 1), new Map());
     const placedCards = placed
@@ -542,7 +543,7 @@ function renderFurnitureBoard(scope = "room") {
       .join("");
     const placedIds = new Set(placed.map((item) => item.productId));
     const candidateCards = (room.productIds || []).filter((id) => !placedIds.has(id)).map(productById).filter(Boolean)
-      .map((product) => furnitureCardMarkup({ product, quantity: 0 })).join("");
+      .map((product) => boardScope === "home" && !candidateRoom ? "" : furnitureCardMarkup({ product, quantity: 0, candidateRoom })).join("");
     return `<section class="furniture-board-group" data-board-room="${escapeMarkup(roomId)}"><h3>${escapeMarkup(room.name)}</h3>${placedCards}${candidateCards || (!placedCards ? "<small>No furniture candidates.</small>" : "")}</section>`;
   }).join("");
 }
@@ -1777,6 +1778,11 @@ furnitureBoard.addEventListener("click", (event) => {
       renderFurnitureBoard(boardScope);
     }
   } else if (card.dataset.boardProductId) {
+    if (boardScope === "home") {
+      const target = roomTargetForKey(model, card.dataset.boardRoomKey);
+      if (!target || target.roomId !== card.dataset.boardRoomId) return;
+      activeRoom = target.key;
+    }
     addFurniture(card.dataset.boardProductId);
   }
 });

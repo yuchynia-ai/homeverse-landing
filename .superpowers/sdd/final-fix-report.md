@@ -230,3 +230,32 @@ The custom property is expressed in analysis/source SVG units and then passes th
 ### Attention point
 
 Legacy percentage placements remain a display compatibility mirror only. V2 model state is authoritative for rotation and SVG generation.
+
+---
+
+## Whole-home candidate room-target correction
+
+### Fix map
+
+- Added pure `roomTargetForKey`, resolving a board section's UI room key to `{ key, roomId }` from the V2 room model.
+- Whole-home unplaced candidate cards now carry both `data-board-room-key` and `data-board-room-id`. The metadata is generated per room section, so repeated products across multiple bedrooms retain distinct targets.
+- Whole-home candidate clicks validate both values against V2, switch `activeRoom` to the target room key, then call the existing gated add path; the created furniture item therefore stores the target V2 `room.id`.
+- Current-room mode does not attach or consume cross-room metadata and keeps its existing behavior.
+- Whole-home sections lacking a V2 room mapping do not emit actionable candidate cards instead of silently adding them to the currently active room.
+
+### RED/GREEN evidence
+
+- RED: focused suite failed at module link because no room-key-to-V2-target operation existed.
+- After adding the target helper, the integration contract remained RED until cards and click ordering were wired.
+- GREEN: with living active, adding a bedroom candidate produces `roomId=room-bedroom2`, preserves the living furniture count, and source integration verifies room switching occurs before add.
+
+### Verification
+
+- Focused whole-home target suite: 2/2 pass.
+- Full suite: 108/108 pass.
+- All project/test JavaScript files pass `node --check`.
+- `git diff --check` passes; `products.js` remains unchanged.
+
+### Attention point
+
+Board room sections are UI groupings; V2 room id remains the persisted authority. A section without a V2 mapping is intentionally non-actionable.

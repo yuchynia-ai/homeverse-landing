@@ -22,3 +22,8 @@ export function roomKeyForFurniture(model, furnitureId) {
   const room = model.rooms.find((candidate) => candidate.id === item.roomId);
   return room?.key || room?.id || null;
 }
+
+export function roomTargetForKey(model, roomKey) {
+  const room = model.rooms.find((candidate) => candidate.key === roomKey || candidate.id === roomKey);
+  return room ? { key: room.key || room.id, roomId: room.id } : null;
+}
