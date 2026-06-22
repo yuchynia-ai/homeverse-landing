@@ -5,8 +5,11 @@ import { createEditorState, editorReadiness, reduceEditor } from "./plan-editor-
 import { renderFurnitureSymbol } from "./furniture-symbols.js";
 import { furniturePolygon, polygonInside, polygonsIntersect } from "./plan-geometry.js";
 import { fixtureCollisionIssues, mirrorLegacyFromV2, rotateItemKeepingCentre, selectFurnitureSymbol } from "./furniture-workflow.js";
+import { loadPlanState, savePlanState } from "./plan-persistence.js";
 
 const products = window.HOMEVERSE_PRODUCTS || [];
+const productsById = new Map(products.map((product) => [product.id, product]));
+const restoredPlanState = loadPlanState(localStorage, productsById);
 
 const roomData = {
   living: {
@@ -53,7 +56,7 @@ const analysisCard = document.querySelector("#plan-analysis-card");
 const furnitureBoard = document.querySelector("#furniture-board");
 
 let activeRoom = "living";
-let placements = loadPlacements();
+let placements = legacyPlacementsFromModel(restoredPlanState.model);
 let selectedUid = null;
 let dragState = null;
 let zoom = 1;
@@ -63,7 +66,7 @@ let detectedRooms = [];
 let analysisCanvas = null;
 let calibration = { active: false, points: [], room: null };
 let workflowState = "upload";
-let model = createPlanModel();
+let model = restoredPlanState.model;
 let editorState = createEditorState();
 let referencePoints = [];
 let selectedCandidateId = null;
@@ -161,6 +164,14 @@ function renderArchitecturalPlan(plan, state) {
   document.querySelector("#furniture-layer").style.display = sourceOnly || workflowState !== "furnish" ? "none" : "block";
   document.querySelector("#measurement-layer").style.display = sourceOnly ? "none" : "block";
   const scale = plan.sourceTransform?.pixelsPerMillimetre || 1;
+  const candidateIds = new Set(state.candidates.map((candidate) => candidate.id));
+  const wallMarkup = plan.walls.filter((wall) => !candidateIds.has(wall.id)).map((wall) => {
+    const a = wall.a || wall.geometry?.a;
+    const b = wall.b || wall.geometry?.b;
+    return a && b
+      ? `<line class="vector-candidate confirmed" x1="${a.x * scale}" y1="${a.y * scale}" x2="${b.x * scale}" y2="${b.y * scale}"/>`
+      : "";
+  }).join("");
   const roomMarkup = plan.rooms.map((room) => {
     const points = room.geometry?.points || room.points || room.polygon || [];
     return points.length ? `<polygon class="vector-room" points="${points.map((point) => `${point.x * scale},${point.y * scale}`).join(" ")}"/>` : "";
@@ -181,7 +192,7 @@ function renderArchitecturalPlan(plan, state) {
     const centre = item.geometry.centre || { x: 0, y: 0 };
     return `<circle data-candidate-id="${item.id}" class="${className}" cx="${centre.x * scale}" cy="${centre.y * scale}" r="7"/>`;
   }).join("");
-  vectorLayer.innerHTML = roomMarkup + openingMarkup + candidateMarkup;
+  vectorLayer.innerHTML = wallMarkup + roomMarkup + openingMarkup + candidateMarkup;
   document.querySelector("#fixture-layer").innerHTML = plan.fixtures.map((fixture) => {
     const centre = fixture.centre || fixture.geometry?.centre;
     return centre ? `<circle class="vector-fixture" cx="${centre.x * scale}" cy="${centre.y * scale}" r="6"/>` : "";
@@ -385,13 +396,12 @@ function cloneDefaults() {
   return defaultPlacements.map((item) => ({ ...item }));
 }
 
-function loadPlacements() {
-  try {
-    const saved = JSON.parse(localStorage.getItem("homeversePlan") || "null");
-    return Array.isArray(saved) ? saved : cloneDefaults();
-  } catch {
-    return cloneDefaults();
-  }
+function legacyPlacementsFromModel(plan) {
+  return plan.furniture.map((item) => {
+    const room = roomData[item.roomId] || roomData.living;
+    const scale = plan.sourceTransform?.pixelsPerMillimetre || 900 / (room.width * 1000);
+    return mirrorLegacyFromV2(item, {}, { scale, width: 900, height: 680 });
+  });
 }
 
 function productById(id) {
@@ -413,8 +423,7 @@ function defaultSize(product) {
 }
 
 function savePlan() {
-  localStorage.setItem("homeversePlan", JSON.stringify(placements));
-  localStorage.setItem("homeversePlanV2", JSON.stringify(model));
+  savePlanState(localStorage, model);
   const saveState = document.querySelector("#save-state");
   saveState.innerHTML = "<i></i> Saving...";
   window.clearTimeout(savePlan.timer);
@@ -1906,6 +1915,15 @@ document.querySelector("#reset-plan").addEventListener("click", () => {
 });
 
 loadRoomData();
+restoredPlanState.retainedProductIds.forEach((id) => {
+  if (!Object.values(roomData).some((room) => room.productIds.includes(id))) {
+    roomData.living.productIds.push(id);
+  }
+});
+document.querySelector("#migration-notice").hidden = !restoredPlanState.migrated;
 renderRoom();
-setWorkflowState("upload");
+const restoredWorkflow = validatePlanModel(model).valid
+  ? "furnish"
+  : model.sourceTransform ? "review-vector" : "upload";
+setWorkflowState(restoredWorkflow);
 renderArchitecturalPlan(model, editorState);

@@ -67,7 +67,7 @@ test("planner wires every furniture mutation into the V2 millimetre model", () =
   assert.doesNotMatch(rotationBody, /syncFurniturePlacement/);
   assert.match(script, /function rotateFurniture\([\s\S]*?rotateItemKeepingCentre\(item, angle\)/);
   assert.match(script, /function endDrag\(\)[\s\S]*?syncFurniturePlacement\(/);
-  assert.match(script, /localStorage\.setItem\("homeversePlanV2", JSON\.stringify\(model\)\)/);
+  assert.match(script, /savePlanState\(localStorage, model\)/);
 });
 
 test("furniture is rendered inside the shared SVG canvas", () => {

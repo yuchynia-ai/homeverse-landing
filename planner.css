@@ -29,6 +29,15 @@ button, input { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button { color: inherit; }
 
+.migration-notice {
+  padding: 12px 24px;
+  color: #513812;
+  background: #fff1c9;
+  border-bottom: 1px solid #e3c77d;
+  font-size: 14px;
+  text-align: center;
+}
+
 .app-header {
   height: 72px;
   padding: 0 24px;

@@ -1,0 +1,90 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createPlanModel } from "../plan-model.js";
+import { loadPlanState, savePlanState } from "../plan-persistence.js";
+
+function memoryStorage(entries = {}) {
+  const values = new Map(Object.entries(entries));
+  return {
+    getItem(key) { return values.has(key) ? values.get(key) : null; },
+    setItem(key, value) { values.set(key, String(value)); },
+    removeItem(key) { values.delete(key); },
+  };
+}
+
+test("V2 plan round-trips through storage", () => {
+  const storage = memoryStorage();
+  const model = createPlanModel();
+  model.walls = [{ id: "wall-1", a: { x: 0, y: 0 }, b: { x: 4200, y: 0 } }];
+
+  savePlanState(storage, model);
+
+  assert.deepEqual(loadPlanState(storage, new Map()), {
+    model,
+    retainedProductIds: [],
+    migrated: false,
+  });
+});
+
+test("corrupt V2 is removed and recovers to a fresh plan", () => {
+  const storage = memoryStorage({ homeversePlanV2: "{broken" });
+
+  const result = loadPlanState(storage, new Map());
+
+  assert.deepEqual(result.model, createPlanModel());
+  assert.equal(result.migrated, false);
+  assert.equal(storage.getItem("homeversePlanV2"), null);
+});
+
+test("legacy migration keeps known product IDs but discards percentage positions", () => {
+  const legacy = JSON.stringify([
+    { productId: "34913", x: 11, y: 24, w: 24, h: 12 },
+    { productId: "missing", x: 50, y: 50, w: 10, h: 10 },
+  ]);
+  const storage = memoryStorage({ homeversePlan: legacy });
+
+  const result = loadPlanState(storage, new Map([["34913", {}]]));
+
+  assert.deepEqual(result.retainedProductIds, ["34913"]);
+  assert.deepEqual(result.model.furniture, []);
+  assert.equal(result.migrated, true);
+  assert.equal(storage.getItem("homeversePlan"), legacy);
+});
+
+test("legacy key is removed only after V2 saves successfully", () => {
+  const legacy = "[]";
+  const storage = memoryStorage({ homeversePlan: legacy });
+  const failingStorage = {
+    ...storage,
+    setItem() { throw new Error("quota exceeded"); },
+  };
+
+  assert.throws(() => savePlanState(failingStorage, createPlanModel()), /quota exceeded/);
+  assert.equal(storage.getItem("homeversePlan"), legacy);
+
+  savePlanState(storage, createPlanModel());
+  assert.equal(storage.getItem("homeversePlan"), null);
+});
+
+test("planner restores and saves through the V2 persistence adapter", async () => {
+  const script = await readFile(new URL("../planner.js", import.meta.url), "utf8");
+
+  assert.match(script, /loadPlanState\(localStorage, productsById\)/);
+  assert.match(script, /savePlanState\(localStorage, model\)/);
+  assert.doesNotMatch(script, /localStorage\.setItem\("homeversePlan"/);
+});
+
+test("planner explains legacy migration without claiming old positions were retained", async () => {
+  const html = await readFile(new URL("../planner.html", import.meta.url), "utf8");
+
+  assert.match(html, /id="migration-notice"/);
+  assert.match(html, /The planner now uses verified real-world scale\. Your furniture shortlist was kept, but old positions must be placed again\./);
+});
+
+test("restored confirmed walls are rendered even without transient editor candidates", async () => {
+  const script = await readFile(new URL("../planner.js", import.meta.url), "utf8");
+
+  assert.match(script, /const wallMarkup = plan\.walls\.filter/);
+  assert.match(script, /vectorLayer\.innerHTML = wallMarkup \+ roomMarkup/);
+});
