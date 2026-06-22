@@ -76,13 +76,13 @@ test("restored V2 recomputes calibration and rejects inconsistent numeric geomet
   assert.throws(() => parsePlan(JSON.stringify(malformed)), /Invalid wall geometry/);
 });
 
-test("restored architectural elements reconstruct review state and cannot be erased by emptiness", () => {
+test("legacy restored architectural elements reconstruct candidates but require review again", () => {
   const model = validModel();
   model.walls = [{ id: "w1", a: { x: 0, y: 0 }, b: { x: 1000, y: 0 }, thickness: 90, confirmed: true }];
   const state = restoreEditorState(model);
   assert.equal(state.candidates.length, 1);
   assert.equal(state.candidates[0].id, "w1");
-  assert.equal(state.reviewComplete, true);
+  assert.equal(state.reviewComplete, false);
 });
 
 test("persisted SVG ids and labels are escaped", () => {

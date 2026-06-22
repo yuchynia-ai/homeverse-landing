@@ -15,3 +15,10 @@ export function mutateFurniture(model, action) {
   if (action.type === "remove") return { ok: true, model: removeFurniture(model, action.id), reasons: [] };
   return { ok: false, model, reasons: ["Invalid furniture mutation"] };
 }
+
+export function roomKeyForFurniture(model, furnitureId) {
+  const item = model.furniture.find((candidate) => candidate.id === furnitureId);
+  if (!item) return null;
+  const room = model.rooms.find((candidate) => candidate.id === item.roomId);
+  return room?.key || room?.id || null;
+}

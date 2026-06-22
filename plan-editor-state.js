@@ -31,10 +31,18 @@ export function editorReadiness(state) {
 }
 
 export function restoreEditorState(model) {
+  if (model.editorReview) {
+    return {
+      ...createEditorState(model.editorReview.candidates),
+      reviewComplete: model.editorReview.reviewComplete,
+      view: model.editorReview.view,
+      sourceOpacity: model.editorReview.sourceOpacity,
+    };
+  }
   const candidates = [
     ...(model.walls || []).map((item) => ({ id: item.id, type: "wall", geometry: { a: item.a, b: item.b, thickness: item.thickness }, confirmed: item.confirmed === true })),
     ...(model.openings || []).map((item) => ({ id: item.id, type: item.type || "opening", geometry: { ...item, id: undefined, type: undefined, confirmed: undefined }, confirmed: item.confirmed === true })),
     ...(model.fixtures || []).map((item) => ({ id: item.id, type: "fixture", geometry: { ...item, id: undefined, confirmed: undefined }, confirmed: item.confirmed === true })),
   ];
-  return { ...createEditorState(candidates), reviewComplete: model.candidatesReviewed === true };
+  return { ...createEditorState(candidates), reviewComplete: false };
 }

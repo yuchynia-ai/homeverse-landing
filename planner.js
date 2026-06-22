@@ -8,7 +8,7 @@ import { fixtureCollisionIssues, mirrorLegacyFromV2, rotateItemKeepingCentre, se
 import { loadPlanState, savePlanState } from "./plan-persistence.js";
 import { createSourceSvgTransform } from "./plan-transform.js";
 import { calculateClearance } from "./plan-clearance.js";
-import { mutateFurniture } from "./plan-operations.js";
+import { mutateFurniture, roomKeyForFurniture } from "./plan-operations.js";
 
 const products = window.HOMEVERSE_PRODUCTS || [];
 const productsById = new Map(products.map((product) => [product.id, product]));
@@ -38,12 +38,6 @@ const roomData = {
   },
 };
 const initialRoomData = JSON.parse(JSON.stringify(roomData));
-
-const defaultPlacements = [
-  { uid: "demo-sofa", productId: "34913", room: "living", x: 11, y: 24, w: 24, h: 12, rotation: 0 },
-  { uid: "demo-table", productId: "35675", room: "living", x: 40, y: 28, w: 11, h: 11, rotation: 0 },
-  { uid: "demo-chair", productId: "5629", room: "living", x: 43, y: 10, w: 10, h: 10, rotation: 15 },
-];
 
 const board = document.querySelector("#plan-board");
 const layer = document.querySelector("#furniture-layer");
@@ -427,10 +421,6 @@ const knownPlanProfiles = [
   },
 ];
 
-function cloneDefaults() {
-  return defaultPlacements.map((item) => ({ ...item }));
-}
-
 function legacyPlacementsFromModel(plan) {
   return plan.furniture.map((item) => {
     const room = roomData[item.roomId] || roomData.living;
@@ -469,6 +459,12 @@ function defaultSize(product) {
 }
 
 function savePlan() {
+  model.editorReview = {
+    candidates: structuredClone(editorState.candidates),
+    reviewComplete: editorState.reviewComplete,
+    view: editorState.view,
+    sourceOpacity: editorState.sourceOpacity,
+  };
   savePlanState(localStorage, model);
   const saveState = document.querySelector("#save-state");
   saveState.innerHTML = "<i></i> Saving...";
@@ -526,7 +522,7 @@ function furnitureCardMarkup({ product, item = null, quantity = 0 }) {
 function renderFurnitureBoard(scope = "room") {
   boardScope = scope === "home" ? "home" : "room";
   if (!furnitureBoard) return;
-  ensureFurnitureModel();
+  syncLegacyPlacementsFromModel();
   document.querySelectorAll("[data-board-scope]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.boardScope === boardScope));
   });
@@ -779,22 +775,8 @@ function drawingScale() {
   return model.sourceTransform?.pixelsPerMillimetre || 900 / (roomData[activeRoom].width * 1000);
 }
 
-function ensureFurnitureModel() {
-  const scale = drawingScale();
-  const { width, height } = document.querySelector("#plan-canvas").viewBox.baseVal;
-  placements.forEach((legacy) => {
-    if (model.furniture.some((item) => item.id === legacy.uid)) return;
-    model = upsertFurniture(model, {
-      id: legacy.uid,
-      productId: legacy.productId,
-      roomId: legacy.room,
-      cx: (legacy.x + legacy.w / 2) / 100 * width / scale,
-      cy: (legacy.y + legacy.h / 2) / 100 * height / scale,
-      ...parseDimensions(productById(legacy.productId)),
-      rotation: legacy.rotation || 0,
-      issues: [],
-    });
-  });
+function syncLegacyPlacementsFromModel() {
+  placements = legacyPlacementsFromModel(model);
 }
 
 function roomPolygonInMillimetres(roomId) {
@@ -850,7 +832,7 @@ function selectionMarkup(item) {
 }
 
 function renderFurnitureLayer() {
-  ensureFurnitureModel();
+  syncLegacyPlacementsFromModel();
   const scale = drawingScale();
   const items = model.furniture.filter((item) => itemBelongsToRoom(item, activeRoom));
   items.forEach((item) => { item.issues = furnitureIssues(item); });
@@ -1004,7 +986,6 @@ function computeAnalysis() {
 
   let score = 95;
   score -= Math.max(0, coverage - 34) * 1.3;
-  score -= walkway < 900 ? (900 - walkway) / 14 : 0;
   score -= placementWarnings.length * 12;
   if (!items.length) score = 58;
   score = Math.max(42, Math.min(98, Math.round(score)));
@@ -1014,9 +995,9 @@ function computeAnalysis() {
     insights.push(["warn", "Start with one anchor piece", "Add the bed, sofa or dining table first, then build around it."]);
   } else {
     insights.push([
-      walkway >= 900 ? "good" : "bad",
-      walkway >= 900 ? "Main circulation is clear" : "The main walkway is too tight",
-      walkway >= 900 ? `${walkway}mm is above the 900mm practical minimum.` : `Aim for at least 900mm; the current estimate is ${walkway}mm.`,
+      walkway > 0 ? "good" : "bad",
+      "Nearest obstacle clearance",
+      `${walkway}mm is the nearest geometric separation. It is not a circulation-path assessment.`,
     ]);
   }
   if (placementWarnings.length) {
@@ -1049,8 +1030,7 @@ function updateAnalysis() {
     `conic-gradient(var(--lime) 0 ${score}%, #dfe4df ${score}%)`;
   document.querySelector("#score-ring span").textContent = score >= 85 ? "Good" : score >= 70 ? "Review" : "Tight";
   document.querySelector("#walkway-value").textContent = `${result.walkway}mm`;
-  document.querySelector("#walkway-status").textContent =
-    result.walkway >= 900 ? "Recommended: 900mm+" : "Needs at least 900mm";
+  document.querySelector("#walkway-status").textContent = "Nearest obstacle clearance";
   document.querySelector("#coverage-value").textContent = `${result.coverage}%`;
   document.querySelector("#item-count").textContent = `${result.items.length} item${result.items.length === 1 ? "" : "s"}`;
   document.querySelector("#room-budget").textContent = roomData[activeRoom].name;
@@ -1059,7 +1039,7 @@ function updateAnalysis() {
     score >= 85 ? "This layout works well." : score >= 70 ? "A few changes will help." : "This layout needs more space.";
   document.querySelector("#overall-copy").textContent =
     score >= 85
-      ? "The furniture is proportioned well and the main route through the room remains clear."
+      ? "The furniture is proportioned well and no geometric conflicts are currently reported."
       : score >= 70
         ? "The anchor pieces fit, but one clearance or secondary item should be adjusted."
         : "The current arrangement restricts movement. Reduce the furniture footprint before purchasing.";
@@ -1790,8 +1770,9 @@ furnitureBoard.addEventListener("click", (event) => {
   if (card.dataset.boardFurnitureId) {
     selectedUid = card.dataset.boardFurnitureId;
     const item = model.furniture.find((value) => value.id === selectedUid);
-    if (item && boardScope === "home" && item.roomId !== activeRoom) {
-      activeRoom = item.roomId;
+    const targetRoomKey = roomKeyForFurniture(model, selectedUid);
+    if (item && boardScope === "home" && targetRoomKey && targetRoomKey !== activeRoom) {
+      activeRoom = targetRoomKey;
       renderRoom();
     } else {
       renderFurnitureLayer();
@@ -1881,11 +1862,13 @@ document.querySelector("#confirm-calibration-warning").addEventListener("click",
 document.querySelectorAll("[data-plan-view]").forEach((button) => {
   button.addEventListener("click", () => {
     editorState = reduceEditor(editorState, { type: "set-view", view: button.dataset.planView });
+    savePlan();
     renderArchitecturalPlan(model, editorState);
   });
 });
 document.querySelector("#source-opacity").addEventListener("input", (event) => {
   editorState = reduceEditor(editorState, { type: "set-opacity", value: Number(event.target.value) });
+  savePlan();
   renderArchitecturalPlan(model, editorState);
 });
 document.querySelector("#confirm-candidate").addEventListener("click", () => {
@@ -1963,7 +1946,7 @@ document.querySelector("#download-summary").addEventListener("click", () => {
   const text = [
     `HomeVerse ${roomData[activeRoom].name} summary`,
     `Space score: ${result.score}/100`,
-    `Estimated main walkway: ${result.walkway}mm`,
+    `Nearest obstacle clearance: ${result.walkway}mm (not a circulation-path assessment)`,
     `Floor coverage: ${result.coverage}%`,
     "",
     ...result.insights.map((insight) => `- ${insight[1]}: ${insight[2]}`),
@@ -1978,7 +1961,7 @@ document.querySelector("#download-summary").addEventListener("click", () => {
 });
 
 document.querySelector("#reset-plan").addEventListener("click", () => {
-  placements = cloneDefaults();
+  placements = [];
   selectedUid = null;
   activeRoom = "living";
   Object.keys(roomData).forEach((key) => delete roomData[key]);

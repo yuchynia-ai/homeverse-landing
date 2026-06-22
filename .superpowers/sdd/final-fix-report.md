@@ -49,3 +49,38 @@ Focused final result: `node --test tests/final-fixes.test.js` — 8/8 pass.
 - Recovery deliberately resets invalid spatial state. Known furniture products are retained only when the surrounding V2 document passes parsing; corrupt geometry is not partially trusted.
 - The transform assumes SVG `preserveAspectRatio` meet/slice alignment keywords. The current UI uses `xMidYMid meet`, which is fully covered.
 - No changes were made to `products.js`.
+
+---
+
+## Second full-review correction wave
+
+### Additional finding map
+
+1. **Mid-review persistence** — V2 now stores `editorReview` with the complete candidate list (including unresolved items and each `confirmed` flag), `reviewComplete`, `view`, and `sourceOpacity`. `savePlan()` captures this state; view/opacity changes save immediately. Restore prefers this complete snapshot. Older V2 data without an explicit candidate snapshot conservatively requires review again instead of interpreting absence as completion.
+2. **Raw calibration restoration** — restored pass calibration requires a complete `sourceTransform`. Both references must contain finite positive `pixelLength`, `millimetres`, `inputValue`, and an explicit supported `unit`; unit conversion must match the stored millimetres. Per-reference ppm, error percentage, final ppm, and transform ppm are recomputed from raw fields. Stored `status` and ppm are not trusted. Missing/forged data enters the existing safe-reset path with an accurate notice.
+3. **Clearance language/scope** — the UI now says `NEAREST CLEARANCE` / `Nearest obstacle clearance`. All “main walkway”, “main circulation”, and “main route” claims were removed, including report export and score penalty. This wave explicitly does **not** claim entrance-to-exit circulation because no path-finding algorithm exists yet.
+4. **Symmetric boundary distance** — wall and room-boundary clearance now uses complete segment-to-segment distance, including intersection=0 and endpoint-to-opposite-segment checks in both directions. This covers closest points inside a furniture edge and short-wall intersections.
+5. **Whole-home room navigation** — `roomKeyForFurniture` resolves furniture `roomId` through the V2 room and returns its UI `room.key`; whole-home board selection uses that key for `activeRoom`.
+6. **Legacy mutation bypass removed** — the former `ensureFurnitureModel` write path was replaced with a read-only V2-to-legacy display mirror. Demo/default placements were removed; reset now leaves placements empty. Furniture creation remains exclusively behind `mutateFurniture` and the V2 domain gate.
+
+### Second-wave RED/GREEN evidence
+
+- Initial focused run failed at module link because `roomKeyForFurniture` was absent.
+- After exposing that API, four intended RED assertions remained:
+  - mid-review refresh restored `[]` instead of the confirmed/unresolved pair;
+  - forged stored ppm remained `999` instead of recomputed `0.1`;
+  - closest point inside a furniture edge returned diagonal `565.685...` instead of `400`;
+  - a short wall crossing the furniture edge returned `400` instead of `0`.
+- GREEN: `node --test tests/second-review-fixes.test.js` passes all refresh, raw-calibration, segment-distance, V2 room-key, and board-integration cases.
+
+### Second-wave verification
+
+- Focused second-review suite: 7/7 pass.
+- Full suite: 86/86 pass.
+- All project and test JavaScript files pass `node --check`.
+- `git diff --check` passes.
+- `products.js` remains unchanged.
+
+### Remaining attention point
+
+“Nearest clearance” is a local minimum geometric separation. A future “main walkway” feature requires explicit entry/exit semantics plus navigable-free-space path analysis; this is intentionally outside the current implementation rather than inferred from obstacle distance.

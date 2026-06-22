@@ -3,6 +3,18 @@ export const PLAN_VERSION = 2;
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const finitePoint = (point) => isRecord(point) && Number.isFinite(point.x) && Number.isFinite(point.y);
 const finitePolygon = (points) => Array.isArray(points) && points.length >= 3 && points.every(finitePoint);
+const validCandidateGeometry = (candidate) => {
+  const geometry = candidate.geometry;
+  if (!isRecord(geometry)) return false;
+  if (candidate.type === "wall") return finitePoint(geometry.a) && finitePoint(geometry.b)
+    && (geometry.thickness === undefined || Number.isFinite(geometry.thickness));
+  if (["door", "window", "opening"].includes(candidate.type)) {
+    return finitePoint(geometry.centre) || (finitePoint(geometry.a) && finitePoint(geometry.b));
+  }
+  if (candidate.type === "fixture") return finitePoint(geometry.centre)
+    || finitePolygon(geometry.points || geometry.polygon);
+  return false;
+};
 
 function calibrationIsVerified(model) {
   const calibration = model.calibration;
@@ -34,6 +46,7 @@ export function createPlanModel() {
     fixtures: [],
     rooms: [],
     candidatesReviewed: false,
+    editorReview: null,
     furniture: [],
   };
 }
@@ -66,7 +79,7 @@ export function parsePlan(json) {
   }
 
   if (!isRecord(model)
-    || ![model.calibration, model.sourceTransform].every((value) => value === null || isRecord(value))
+    || ![model.calibration, model.sourceTransform, model.editorReview].every((value) => value === null || isRecord(value))
     || ![model.walls, model.openings, model.fixtures, model.rooms, model.furniture]
       .every((items) => Array.isArray(items) && items.every(isRecord))
     || typeof model.candidatesReviewed !== "boolean") {
@@ -79,6 +92,19 @@ export function parsePlan(json) {
     && item.width > 0
     && item.depth > 0);
   if (!validFurniture) throw new Error("Invalid furniture structure");
+
+  if (model.editorReview) {
+    const review = model.editorReview;
+    if (!Array.isArray(review.candidates)
+      || typeof review.reviewComplete !== "boolean"
+      || !["vector", "source", "overlay"].includes(review.view)
+      || !Number.isFinite(review.sourceOpacity)
+      || review.sourceOpacity < 0 || review.sourceOpacity > 1
+      || !review.candidates.every((candidate) => typeof candidate.id === "string"
+        && typeof candidate.type === "string"
+        && typeof candidate.confirmed === "boolean"
+        && validCandidateGeometry(candidate))) throw new Error("Invalid editor review state");
+  }
 
   const validWalls = model.walls.every((wall) => typeof wall.id === "string"
     && finitePoint(wall.a || wall.geometry?.a)
@@ -109,8 +135,36 @@ export function parsePlan(json) {
     throw new Error("Invalid source transform");
   }
   if (model.calibration?.status === "pass") {
-    if (!model.calibration.primary || !(model.calibration.secondary || model.calibration.inferred)
-      || !calibrationIsVerified(model)) throw new Error("Invalid restored calibration");
+    const factors = { mm: 1, cm: 10, m: 1000 };
+    const rawReferences = [model.calibration.primary, model.calibration.secondary || model.calibration.inferred];
+    if (!model.sourceTransform) throw new Error("Valid source transform is required for restored calibration");
+    const references = rawReferences.map((reference) => {
+      if (!isRecord(reference) || !Object.hasOwn(factors, reference.unit)
+        || !Number.isFinite(reference.pixelLength) || reference.pixelLength <= 0
+        || !Number.isFinite(reference.millimetres) || reference.millimetres <= 0
+        || !Number.isFinite(reference.inputValue) || reference.inputValue <= 0
+        || Math.abs(reference.inputValue * factors[reference.unit] - reference.millimetres) > 1e-6) {
+        throw new Error("Invalid calibration reference fields");
+      }
+      return { ...reference, pixelsPerMillimetre: reference.pixelLength / reference.millimetres };
+    });
+    const [left, right] = references.map((reference) => reference.pixelsPerMillimetre);
+    const errorPercent = Math.abs(left - right) / ((left + right) / 2) * 100;
+    if (errorPercent > 20 || (errorPercent > 8 && model.calibration.warningConfirmed !== true)) {
+      throw new Error("Invalid restored calibration discrepancy");
+    }
+    const pixelsPerMillimetre = (left + right) / 2;
+    const transformFields = ["sourceWidth", "sourceHeight", "analysisWidth", "analysisHeight", "viewBoxWidth", "viewBoxHeight"];
+    if (!transformFields.every((field) => Number.isFinite(model.sourceTransform[field]) && model.sourceTransform[field] > 0)
+      || typeof model.sourceTransform.preserveAspectRatio !== "string") {
+      throw new Error("Invalid restored source transform");
+    }
+    model.calibration = {
+      ...model.calibration, primary: references[0],
+      ...(model.calibration.secondary ? { secondary: references[1] } : { inferred: references[1] }),
+      pixelsPerMillimetre, errorPercent, status: "pass",
+    };
+    model.sourceTransform = { ...model.sourceTransform, pixelsPerMillimetre };
   }
 
   return model;
