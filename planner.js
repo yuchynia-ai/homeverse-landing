@@ -948,10 +948,9 @@ function rotateFurniture(id, angle) {
   model = mutation.model;
   const item = model.furniture.find((value) => value.id === id);
   item.issues = furnitureIssues(item);
-  syncFurniturePlacement(item);
   selectedUid = id;
-  savePlan();
   renderFurnitureLayer();
+  savePlan();
   renderFurnitureBoard(boardScope);
 }
 

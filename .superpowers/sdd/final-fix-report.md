@@ -203,3 +203,30 @@ The shared polygon kernel handles simple concave polygons. Self-intersecting fix
 ### Attention point
 
 The custom property is expressed in analysis/source SVG units and then passes through the existing preserveAspectRatio transform, keeping wall geometry aligned with the source image at different viewport sizes.
+
+---
+
+## Immediate arbitrary-angle redraw correction
+
+### Fix map
+
+- `rotateFurniture` now redraws the SVG layer immediately after the immutable V2 rotation mutation and issue recalculation.
+- Redraw occurs before persistence and no longer waits on the redundant legacy placement write-through. `renderFurnitureLayer` itself refreshes the read-only compatibility mirror, selection controls, measurement overlay, and analysis.
+- Persistence and whole-home board refresh follow the visible redraw, so a storage/mirroring interruption cannot leave a successfully mutated model hidden behind stale SVG until the next operation.
+
+### RED/GREEN evidence
+
+- Behavioral rotation was already GREEN: the same 0→45 mutation produces a symbol containing `rotate(45)`.
+- Coordinator RED proved `renderFurnitureLayer()` occurred only after legacy synchronization/save in the angle-change path.
+- GREEN proves mutation → immediate layer redraw → save ordering, verifies selection/analysis are part of that redraw, and confirms the native change listener invokes this path directly.
+
+### Verification
+
+- Focused arbitrary-angle suite: 2/2 pass.
+- Full suite: 106/106 pass.
+- All project/test JavaScript files pass `node --check`.
+- `git diff --check` passes; `products.js` remains unchanged.
+
+### Attention point
+
+Legacy percentage placements remain a display compatibility mirror only. V2 model state is authoritative for rotation and SVG generation.
