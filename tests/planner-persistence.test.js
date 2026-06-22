@@ -37,6 +37,28 @@ test("corrupt V2 is removed and recovers to a fresh plan", () => {
   assert.equal(storage.getItem("homeversePlanV2"), null);
 });
 
+test("version 2 without the required model structure is treated as corrupt", () => {
+  const storage = memoryStorage({ homeversePlanV2: JSON.stringify({ version: 2 }) });
+
+  const result = loadPlanState(storage, new Map());
+
+  assert.deepEqual(result.model, createPlanModel());
+  assert.equal(storage.getItem("homeversePlanV2"), null);
+});
+
+test("partially missing fields and unsafe furniture entries are treated as corrupt", () => {
+  const missingRooms = createPlanModel();
+  delete missingRooms.rooms;
+  const unsafeFurniture = createPlanModel();
+  unsafeFurniture.furniture = [{ id: "chair-1", productId: "34913" }];
+
+  for (const damaged of [missingRooms, unsafeFurniture]) {
+    const storage = memoryStorage({ homeversePlanV2: JSON.stringify(damaged) });
+    assert.deepEqual(loadPlanState(storage, new Map()).model, createPlanModel());
+    assert.equal(storage.getItem("homeversePlanV2"), null);
+  }
+});
+
 test("legacy migration keeps known product IDs but discards percentage positions", () => {
   const legacy = JSON.stringify([
     { productId: "34913", x: 11, y: 24, w: 24, h: 12 },
@@ -50,6 +72,17 @@ test("legacy migration keeps known product IDs but discards percentage positions
   assert.deepEqual(result.model.furniture, []);
   assert.equal(result.migrated, true);
   assert.equal(storage.getItem("homeversePlan"), legacy);
+});
+
+test("non-empty legacy data with no current products does not claim a retained shortlist", () => {
+  const storage = memoryStorage({
+    homeversePlan: JSON.stringify([{ productId: "retired", x: 10, y: 20 }]),
+  });
+
+  const result = loadPlanState(storage, new Map());
+
+  assert.equal(result.migrated, true);
+  assert.deepEqual(result.retainedProductIds, []);
 });
 
 test("legacy key is removed only after V2 saves successfully", () => {
@@ -77,9 +110,12 @@ test("planner restores and saves through the V2 persistence adapter", async () =
 
 test("planner explains legacy migration without claiming old positions were retained", async () => {
   const html = await readFile(new URL("../planner.html", import.meta.url), "utf8");
+  const script = await readFile(new URL("../planner.js", import.meta.url), "utf8");
 
   assert.match(html, /id="migration-notice"/);
   assert.match(html, /The planner now uses verified real-world scale\. Your furniture shortlist was kept, but old positions must be placed again\./);
+  assert.match(script, /retainedProductIds\.length/);
+  assert.match(script, /Your old layout could not be migrated, and no current products were available to keep\./);
 });
 
 test("restored confirmed walls are rendered even without transient editor candidates", async () => {

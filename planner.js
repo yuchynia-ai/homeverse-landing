@@ -1920,7 +1920,13 @@ restoredPlanState.retainedProductIds.forEach((id) => {
     roomData.living.productIds.push(id);
   }
 });
-document.querySelector("#migration-notice").hidden = !restoredPlanState.migrated;
+const migrationNotice = document.querySelector("#migration-notice");
+migrationNotice.hidden = !restoredPlanState.migrated;
+if (restoredPlanState.migrated) {
+  migrationNotice.textContent = restoredPlanState.retainedProductIds.length
+    ? "The planner now uses verified real-world scale. Your furniture shortlist was kept, but old positions must be placed again."
+    : "The planner now uses verified real-world scale. Your old layout could not be migrated, and no current products were available to keep.";
+}
 renderRoom();
 const restoredWorkflow = validatePlanModel(model).valid
   ? "furnish"

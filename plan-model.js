@@ -41,6 +41,22 @@ export function parsePlan(json) {
     throw new Error("Unsupported plan version");
   }
 
+  const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  if (!isRecord(model)
+    || ![model.calibration, model.sourceTransform].every((value) => value === null || isRecord(value))
+    || ![model.walls, model.openings, model.fixtures, model.rooms, model.furniture]
+      .every((items) => Array.isArray(items) && items.every(isRecord))
+    || typeof model.candidatesReviewed !== "boolean") {
+    throw new Error("Invalid plan structure");
+  }
+
+  const validFurniture = model.furniture.every((item) =>
+    [item.id, item.productId, item.roomId].every((value) => typeof value === "string" && value.length > 0)
+    && [item.cx, item.cy, item.width, item.depth, item.rotation].every(Number.isFinite)
+    && item.width > 0
+    && item.depth > 0);
+  if (!validFurniture) throw new Error("Invalid furniture structure");
+
   return model;
 }
 
