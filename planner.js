@@ -4,7 +4,7 @@ import { buildVectorCandidates } from "./plan-vectorizer.js";
 import { createEditorState, editorReadiness, reduceEditor, restoreEditorState } from "./plan-editor-state.js";
 import { renderFurnitureSymbol } from "./furniture-symbols.js";
 import { furniturePolygon, polygonInside, polygonInteriorPoint, polygonsIntersect } from "./plan-geometry.js";
-import { fixtureCollisionIssues, mirrorLegacyFromV2, rotateItemKeepingCentre, selectFurnitureSymbol } from "./furniture-workflow.js";
+import { fixtureCollisionIssues, fixtureFootprint, mirrorLegacyFromV2, rotateItemKeepingCentre, selectFurnitureSymbol } from "./furniture-workflow.js";
 import { loadPlanState, savePlanState } from "./plan-persistence.js";
 import { createSourceSvgTransform } from "./plan-transform.js";
 import { mutateFurniture, roomKeyForFurniture } from "./plan-operations.js";
@@ -219,8 +219,10 @@ function renderArchitecturalPlan(plan, state) {
   }).join("");
   vectorLayer.innerHTML = `<g transform="${sourceLayerTransform}">${wallMarkup + roomMarkup + openingMarkup + candidateMarkup}</g>`;
   document.querySelector("#fixture-layer").innerHTML = `<g transform="${sourceLayerTransform}">${plan.fixtures.map((fixture) => {
-    const centre = fixture.centre || fixture.geometry?.centre;
-    return centre ? `<circle class="vector-fixture" cx="${centre.x * scale}" cy="${centre.y * scale}" r="6"/>` : "";
+    const footprint = fixtureFootprint(fixture);
+    return footprint.length >= 3
+      ? `<polygon class="vector-fixture" points="${footprint.map((point) => `${point.x * scale},${point.y * scale}`).join(" ")}"/>`
+      : "";
   }).join("")}</g>`;
   document.querySelectorAll("[data-plan-view]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.planView === state.view));

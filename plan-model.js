@@ -21,6 +21,7 @@ const validCandidateGeometry = (candidate) => {
 function calibrationIsVerified(model) {
   const calibration = model.calibration;
   if (!calibration || calibration.status !== "pass") return false;
+  if (!sourceTransformIsValid(model.sourceTransform)) return false;
   const references = [calibration.primary, calibration.secondary || calibration.inferred];
   if (references.every(isRecord)) {
     const [left, right] = references.map((reference) => reference.pixelsPerMillimetre);
@@ -38,19 +39,37 @@ function calibrationIsVerified(model) {
   return true;
 }
 
+function sourceTransformIsValid(transform) {
+  if (!isRecord(transform)) return false;
+  const positiveFields = ["pixelsPerMillimetre", "sourceWidth", "sourceHeight", "analysisWidth", "analysisHeight", "viewBoxWidth", "viewBoxHeight"];
+  return positiveFields.every((field) => Number.isFinite(transform[field]) && transform[field] > 0)
+    && [transform.originX ?? 0, transform.originY ?? 0].every(Number.isFinite)
+    && typeof transform.preserveAspectRatio === "string" && transform.preserveAspectRatio.length > 0;
+}
+
 function reviewSnapshotConsistent(model) {
   const review = model.editorReview;
   if (!review || model.candidatesReviewed !== review.reviewComplete) return false;
   if (!review.reviewComplete) return model.candidatesReviewed === false;
   if (!review.candidates.every((candidate) => candidate.confirmed)) return false;
+  const confirmedElements = [
+    ...model.walls.filter((element) => element.confirmed === true).map((element) => ({ type: "wall", element })),
+    ...model.openings.filter((element) => element.confirmed === true).map((element) => ({ type: element.type || "opening", element })),
+    ...model.fixtures.filter((element) => element.confirmed === true).map((element) => ({ type: "fixture", element })),
+  ];
+  if (confirmedElements.length !== review.candidates.length) return false;
+  const candidateKeys = new Set(review.candidates.map((candidate) => `${candidate.type}:${candidate.id}`));
+  if (candidateKeys.size !== review.candidates.length) return false;
+  const candidateMatchesElement = (candidate, element) => Object.entries(candidate.geometry).every(([key, value]) =>
+    JSON.stringify(element[key] ?? element.geometry?.[key]) === JSON.stringify(value));
   return review.candidates.every((candidate) => {
     const collection = candidate.type === "wall" ? model.walls
       : ["door", "window", "opening"].includes(candidate.type) ? model.openings
         : candidate.type === "fixture" ? model.fixtures : [];
     return collection.some((element) => element.id === candidate.id && element.confirmed === true
-      && Object.entries(candidate.geometry).every(([key, value]) =>
-        JSON.stringify(element[key] ?? element.geometry?.[key]) === JSON.stringify(value)));
-  });
+      && candidateMatchesElement(candidate, element));
+  }) && confirmedElements.every(({ type, element }) => review.candidates.some((candidate) =>
+    candidate.type === type && candidate.id === element.id && candidateMatchesElement(candidate, element)));
 }
 
 export function createPlanModel() {

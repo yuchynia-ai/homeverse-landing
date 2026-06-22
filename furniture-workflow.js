@@ -37,6 +37,17 @@ export function fixtureFootprint(fixture) {
   const points = fixture?.geometry?.points || fixture?.polygon || fixture?.points;
   if (Array.isArray(points) && points.length >= 3) return points;
 
+  const bounds = fixture?.geometry?.bounds || fixture?.bounds;
+  if (bounds) {
+    const x = Number(bounds.x ?? bounds.left);
+    const y = Number(bounds.y ?? bounds.top);
+    const width = Number(bounds.width);
+    const height = Number(bounds.height ?? bounds.depth);
+    if ([x, y, width, height].every(Number.isFinite) && width > 0 && height > 0) return [
+      { x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height },
+    ];
+  }
+
   const centre = fixture?.centre || fixture?.geometry?.centre;
   if (!centre || !Number.isFinite(centre.x) || !Number.isFinite(centre.y)) return [];
   const kind = String(fixture.type || fixture.label || "fixture").toLowerCase();

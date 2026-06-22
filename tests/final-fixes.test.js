@@ -17,7 +17,7 @@ const validModel = () => ({
     secondary: { pixelsPerMillimetre: 0.1 },
     status: "pass",
   },
-  sourceTransform: { originX: 0, originY: 0, pixelsPerMillimetre: 0.1 },
+  sourceTransform: { originX: 0, originY: 0, pixelsPerMillimetre: 0.1, sourceWidth: 900, sourceHeight: 680, analysisWidth: 900, analysisHeight: 680, viewBoxWidth: 900, viewBoxHeight: 680, preserveAspectRatio: "xMidYMid meet" },
   rooms: [{ id: "room-manual-1", confirmed: true, closed: true, polygon: [
     { x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 4000 }, { x: 0, y: 4000 },
   ] }],

@@ -16,6 +16,14 @@ function completeEmptyReview(model) {
   model.editorReview = { candidates: [], reviewComplete: true, view: "overlay", sourceOpacity: 0.42 };
 }
 
+function addCompleteTransform(model, scale = 0.2) {
+  model.sourceTransform = {
+    originX: 0, originY: 0, pixelsPerMillimetre: scale,
+    sourceWidth: 900, sourceHeight: 680, analysisWidth: 900, analysisHeight: 680,
+    viewBoxWidth: 900, viewBoxHeight: 680, preserveAspectRatio: "xMidYMid meet",
+  };
+}
+
 test("round-trips millimetre geometry without drift", () => {
   const model = createPlanModel();
   model.walls.push({
@@ -53,6 +61,7 @@ test("placement stays blocked until scale, closure, and candidates pass", () => 
 test("a calibrated reviewed closed room makes furnishing reachable", () => {
   const model = createPlanModel();
   model.calibration = { status: "pass", pixelsPerMillimetre: 0.2 };
+  addCompleteTransform(model);
   model.rooms = [{ id: "room-1", closed: true, confirmed: true, polygon: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }] }];
   completeEmptyReview(model);
 
@@ -69,6 +78,7 @@ test("confirmed closed wall review derives the V2 room required for furnishing",
   ]);
   const model = createPlanModel();
   model.calibration = { status: "pass" };
+  addCompleteTransform(model);
   completeEmptyReview(model);
   model.rooms = [room];
 
@@ -82,6 +92,7 @@ test("furnishing stays blocked after one reference and opens after a matching se
   const model = createPlanModel();
   const primary = calibrationFromReference({ pixelLength: 600, value: 3000, unit: "mm" });
   model.calibration = validateCalibration({ primary });
+  addCompleteTransform(model);
   model.rooms = [{ id: "room-1", closed: true, confirmed: true, polygon: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 0, y: 3000 }] }];
   completeEmptyReview(model);
   assert.equal(validatePlanModel(model).valid, false);
@@ -107,6 +118,7 @@ test("confirmed detected room plus explicit empty review and valid scale reaches
   const editor = reduceEditor(createEditorState([]), { type: "complete-review" });
   const model = createPlanModel();
   model.calibration = { status: "pass" };
+  addCompleteTransform(model);
   model.rooms = [{ id: "room-1", closed: true, confirmed: true, polygon: [{ x: 0, y: 0 }, { x: 3000, y: 0 }, { x: 0, y: 2500 }] }];
   model.candidatesReviewed = editor.reviewComplete;
   model.editorReview = { candidates: editor.candidates, reviewComplete: editor.reviewComplete, view: editor.view, sourceOpacity: editor.sourceOpacity };

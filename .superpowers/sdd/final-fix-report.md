@@ -114,3 +114,35 @@ Focused final result: `node --test tests/final-fixes.test.js` — 8/8 pass.
 ### Remaining attention point
 
 Coverage is geometric footprint ratio, not a usability score. Nearest clearance remains a local obstacle measurement, not path availability.
+
+---
+
+## Fourth full-review correction wave
+
+### Additional finding map
+
+1. **Bidirectional review equivalence** — completed review now requires a one-to-one set match between confirmed editor candidates and confirmed walls/openings/fixtures. Matching covers id, architectural type, and geometry in both directions; duplicate candidate keys, omitted fixtures, extra walls/openings, wrong types, and geometry divergence all block furnishing. An empty completed snapshot is valid only when all three architectural collections are empty.
+2. **Shared fixture footprint** — `fixtureFootprint` now prefers `geometry.bounds`/`bounds` and converts the real x/y/width/height range into a four-point millimetre polygon. Collision, nearest-clearance analysis, and SVG rendering all call this same footprint function. The prior centre-only fallback remains only for genuinely footprint-less fixtures.
+3. **Wall thickness clearance** — wall boundary distance subtracts `wall.thickness / 2` from centreline distance and clamps the result at zero. Room polygon boundary edges remain zero-thickness boundaries.
+4. **Domain transform gate** — `calibrationIsVerified` now requires a complete finite positive source/analysis/viewBox transform plus preserveAspectRatio metadata. This applies to normal domain mutation, not only restored parsing, so a hand-built `status:"pass"` object cannot bypass furniture gating.
+
+### Fourth-wave RED/GREEN evidence
+
+- Focused RED produced four intended failures:
+  - extra confirmed wall was accepted by an empty completed snapshot;
+  - 3000×1200 bounds incorrectly became a centre-based 600×600 footprint;
+  - 200mm wall thickness left 500mm instead of the correct 400mm clearance;
+  - pass calibration without a source transform remained domain-valid.
+- The wrong-type candidate regression was already rejected by the previous one-way check and remained GREEN.
+- After implementation, all bidirectional-set, bounds collision, wall-thickness, and domain-gate cases are GREEN.
+
+### Fourth-wave verification
+
+- Focused fourth-review suite: 6/6 pass.
+- Full suite: 98/98 pass.
+- All project/test JavaScript files pass `node --check`.
+- `git diff --check` passes; `products.js` remains unchanged.
+
+### Remaining attention point
+
+Bounds are interpreted as axis-aligned millimetre geometry, matching the current vectorizer output. A future rotated fixed-fixture schema should persist an explicit polygon rather than overloading bounds.
