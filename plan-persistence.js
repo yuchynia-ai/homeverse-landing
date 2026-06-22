@@ -15,8 +15,14 @@ export function loadPlanState(storage, productsById) {
       const model = parsePlan(current);
       model.furniture = model.furniture.filter((item) => productsById.has(item.productId));
       return { model, retainedProductIds: [], migrated: false };
-    } catch {
+    } catch (error) {
       storage.removeItem(V2_KEY);
+      const recovered = { model: createPlanModel(), retainedProductIds: [], migrated: false };
+      Object.defineProperty(recovered, "recoveryNotice", {
+        value: `Saved vector plan was invalid and has been reset safely: ${error.message}`,
+        enumerable: false,
+      });
+      return recovered;
     }
   }
 

@@ -29,3 +29,12 @@ export function editorReadiness(state) {
   const unresolved = state.candidates.filter((item) => !item.confirmed);
   return { ready: unresolved.length === 0, unresolved };
 }
+
+export function restoreEditorState(model) {
+  const candidates = [
+    ...(model.walls || []).map((item) => ({ id: item.id, type: "wall", geometry: { a: item.a, b: item.b, thickness: item.thickness }, confirmed: item.confirmed === true })),
+    ...(model.openings || []).map((item) => ({ id: item.id, type: item.type || "opening", geometry: { ...item, id: undefined, type: undefined, confirmed: undefined }, confirmed: item.confirmed === true })),
+    ...(model.fixtures || []).map((item) => ({ id: item.id, type: "fixture", geometry: { ...item, id: undefined, confirmed: undefined }, confirmed: item.confirmed === true })),
+  ];
+  return { ...createEditorState(candidates), reviewComplete: model.candidatesReviewed === true };
+}

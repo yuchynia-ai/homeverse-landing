@@ -33,3 +33,10 @@ export function validateCalibration({ primary, secondary = null, inferred = null
     evidence: secondary ? "double-reference" : "inferred-reference",
   };
 }
+
+export function resolveCalibration({ primary, secondary = null, inferred = null, warningConfirmed = false }) {
+  const result = validateCalibration({ primary, secondary, inferred });
+  return result.status === "warning" && warningConfirmed
+    ? { ...result, status: "pass", warningConfirmed: true, reasons: [] }
+    : { ...result, warningConfirmed: false };
+}

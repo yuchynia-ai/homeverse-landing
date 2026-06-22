@@ -1,5 +1,29 @@
 export const PLAN_VERSION = 2;
 
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const finitePoint = (point) => isRecord(point) && Number.isFinite(point.x) && Number.isFinite(point.y);
+const finitePolygon = (points) => Array.isArray(points) && points.length >= 3 && points.every(finitePoint);
+
+function calibrationIsVerified(model) {
+  const calibration = model.calibration;
+  if (!calibration || calibration.status !== "pass") return false;
+  const references = [calibration.primary, calibration.secondary || calibration.inferred];
+  if (references.every(isRecord)) {
+    const [left, right] = references.map((reference) => reference.pixelsPerMillimetre);
+    if (![left, right].every((value) => Number.isFinite(value) && value > 0)) return false;
+    const errorPercent = Math.abs(left - right) / ((left + right) / 2) * 100;
+    if (errorPercent > 8 && !(errorPercent <= 20 && calibration.warningConfirmed === true)) return false;
+    const recomputed = (left + right) / 2;
+    if (Number.isFinite(calibration.pixelsPerMillimetre) && Math.abs(calibration.pixelsPerMillimetre - recomputed) > 1e-9) return false;
+    if (model.sourceTransform) {
+      const transformScale = model.sourceTransform.pixelsPerMillimetre;
+      if (!Number.isFinite(transformScale) || transformScale <= 0 || Math.abs(transformScale - recomputed) > 1e-9) return false;
+    }
+  } else if (calibration.pixelsPerMillimetre !== undefined
+    && (!Number.isFinite(calibration.pixelsPerMillimetre) || calibration.pixelsPerMillimetre <= 0)) return false;
+  return true;
+}
+
 export function createPlanModel() {
   return {
     version: PLAN_VERSION,
@@ -17,7 +41,7 @@ export function createPlanModel() {
 export function validatePlanModel(model) {
   const reasons = [];
 
-  if (model.calibration?.status !== "pass") {
+  if (!calibrationIsVerified(model)) {
     reasons.push("Scale is not verified");
   }
   if (!model.rooms.some((room) => room.confirmed && room.closed)) {
@@ -41,7 +65,6 @@ export function parsePlan(json) {
     throw new Error("Unsupported plan version");
   }
 
-  const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
   if (!isRecord(model)
     || ![model.calibration, model.sourceTransform].every((value) => value === null || isRecord(value))
     || ![model.walls, model.openings, model.fixtures, model.rooms, model.furniture]
@@ -56,6 +79,39 @@ export function parsePlan(json) {
     && item.width > 0
     && item.depth > 0);
   if (!validFurniture) throw new Error("Invalid furniture structure");
+
+  const validWalls = model.walls.every((wall) => typeof wall.id === "string"
+    && finitePoint(wall.a || wall.geometry?.a)
+    && finitePoint(wall.b || wall.geometry?.b)
+    && (wall.thickness === undefined || Number.isFinite(wall.thickness)));
+  if (!validWalls) throw new Error("Invalid wall geometry");
+  const validRooms = model.rooms.every((room) => typeof room.id === "string"
+    && finitePolygon(room.polygon || room.points || room.geometry?.points));
+  if (!validRooms) throw new Error("Invalid room geometry");
+  const validOpenings = model.openings.every((opening) => typeof opening.id === "string"
+    && ((finitePoint(opening.a || opening.geometry?.a) && finitePoint(opening.b || opening.geometry?.b))
+      || finitePoint(opening.centre || opening.geometry?.centre)));
+  if (!validOpenings) throw new Error("Invalid opening geometry");
+  const validFixtures = model.fixtures.every((fixture) => typeof fixture.id === "string"
+    && (finitePoint(fixture.centre || fixture.geometry?.centre)
+      || finitePolygon(fixture.polygon || fixture.points || fixture.geometry?.points)));
+  if (!validFixtures) throw new Error("Invalid fixture geometry");
+
+  if (model.calibration) {
+    const references = [model.calibration.primary, model.calibration.secondary || model.calibration.inferred].filter(Boolean);
+    if (references.some((reference) => !isRecord(reference)
+      || !Number.isFinite(reference.pixelsPerMillimetre)
+      || reference.pixelsPerMillimetre <= 0)) throw new Error("Invalid calibration geometry");
+  }
+  if (model.sourceTransform && (!Number.isFinite(model.sourceTransform.pixelsPerMillimetre)
+    || model.sourceTransform.pixelsPerMillimetre <= 0
+    || ![model.sourceTransform.originX ?? 0, model.sourceTransform.originY ?? 0].every(Number.isFinite))) {
+    throw new Error("Invalid source transform");
+  }
+  if (model.calibration?.status === "pass") {
+    if (!model.calibration.primary || !(model.calibration.secondary || model.calibration.inferred)
+      || !calibrationIsVerified(model)) throw new Error("Invalid restored calibration");
+  }
 
   return model;
 }

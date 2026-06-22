@@ -1,11 +1,14 @@
-import { calibrationFromReference, validateCalibration } from "./plan-calibration.js";
+import { calibrationFromReference, resolveCalibration, validateCalibration } from "./plan-calibration.js";
 import { closedRoomFromWalls, createPlanModel, removeFurniture, roomPolygonFromDetection, upsertFurniture, validatePlanModel } from "./plan-model.js";
 import { buildVectorCandidates } from "./plan-vectorizer.js";
-import { createEditorState, editorReadiness, reduceEditor } from "./plan-editor-state.js";
+import { createEditorState, editorReadiness, reduceEditor, restoreEditorState } from "./plan-editor-state.js";
 import { renderFurnitureSymbol } from "./furniture-symbols.js";
-import { furniturePolygon, polygonInside, polygonsIntersect } from "./plan-geometry.js";
+import { furniturePolygon, polygonInside, polygonInteriorPoint, polygonsIntersect } from "./plan-geometry.js";
 import { fixtureCollisionIssues, mirrorLegacyFromV2, rotateItemKeepingCentre, selectFurnitureSymbol } from "./furniture-workflow.js";
 import { loadPlanState, savePlanState } from "./plan-persistence.js";
+import { createSourceSvgTransform } from "./plan-transform.js";
+import { calculateClearance } from "./plan-clearance.js";
+import { mutateFurniture } from "./plan-operations.js";
 
 const products = window.HOMEVERSE_PRODUCTS || [];
 const productsById = new Map(products.map((product) => [product.id, product]));
@@ -67,7 +70,7 @@ let analysisCanvas = null;
 let calibration = { active: false, points: [], room: null };
 let workflowState = "upload";
 let model = restoredPlanState.model;
-let editorState = createEditorState();
+let editorState = restoreEditorState(model);
 let referencePoints = [];
 let selectedCandidateId = null;
 let manualWallStart = null;
@@ -108,6 +111,10 @@ function evaluateWorkflowGate() {
     .map((reason) => `<li>${reason}</li>`).join("");
   document.querySelector("#continue-to-furniture").disabled = !validation.valid;
   document.querySelector(".furniture-library").inert = !validation.valid;
+  document.querySelector(".furniture-board-shell").inert = !validation.valid;
+  ["#rotate-left", "#rotate-right", "#rotation-angle"].forEach((selector) => {
+    document.querySelector(selector).disabled = !validation.valid;
+  });
   return validation;
 }
 
@@ -118,7 +125,7 @@ function commitReference(value, unit) {
     pixelLength: Math.hypot(b.x - a.x, b.y - a.y), value, unit,
   });
   const primary = model.calibration?.primary || reference;
-  const result = validateCalibration(model.calibration?.primary
+  const result = resolveCalibration(model.calibration?.primary
     ? { primary, secondary: reference }
     : { primary, inferred: model.calibration?.inferred });
   if (model.calibration?.primary && result.status === "blocked") {
@@ -131,7 +138,14 @@ function commitReference(value, unit) {
     };
   }
   if (model.calibration.status === "pass") {
-    model.sourceTransform = { originX: 0, originY: 0, pixelsPerMillimetre: model.calibration.pixelsPerMillimetre };
+    const transform = currentSourceTransform(model.calibration.pixelsPerMillimetre);
+    model.sourceTransform = {
+      originX: 0, originY: 0, pixelsPerMillimetre: model.calibration.pixelsPerMillimetre,
+      sourceWidth: transform.sourceWidth, sourceHeight: transform.sourceHeight,
+      analysisWidth: transform.analysisWidth, analysisHeight: transform.analysisHeight,
+      viewBoxWidth: transform.viewBoxWidth, viewBoxHeight: transform.viewBoxHeight,
+      preserveAspectRatio: transform.preserveAspectRatio,
+    };
     rebuildExtractedCandidates();
     if (detectedRoomsConfirmed) syncDetectedRoomsToModel();
   }
@@ -140,17 +154,32 @@ function commitReference(value, unit) {
     ? `Scale verified (${model.calibration.pixelsPerMillimetre.toFixed(4)} px/mm).`
     : model.calibration.reasons.join(" ");
   setWorkflowState(model.calibration.status === "pass" ? "review-vector" : "calibrate-secondary");
+  document.querySelector("#confirm-calibration-warning").hidden = model.calibration.status !== "warning";
   renderArchitecturalPlan(model, editorState);
+}
+
+function currentSourceTransform(pixelsPerMillimetre = model.calibration?.pixelsPerMillimetre || 1) {
+  const canvas = document.querySelector("#plan-canvas");
+  const viewBox = canvas.viewBox.baseVal;
+  const analysisWidth = analysisCanvas?.width || model.sourceTransform?.analysisWidth || 900;
+  const analysisHeight = analysisCanvas?.height || model.sourceTransform?.analysisHeight || 680;
+  return createSourceSvgTransform({
+    sourceWidth: analysisCanvas?.sourceWidth || model.sourceTransform?.sourceWidth || analysisWidth,
+    sourceHeight: analysisCanvas?.sourceHeight || model.sourceTransform?.sourceHeight || analysisHeight,
+    analysisWidth, analysisHeight, viewBoxWidth: viewBox.width, viewBoxHeight: viewBox.height,
+    preserveAspectRatio: document.querySelector("#source-plan-layer").getAttribute("preserveAspectRatio"),
+    pixelsPerMillimetre,
+  });
 }
 
 function sourcePoint(event) {
   const canvas = document.querySelector("#plan-canvas");
   const rect = canvas.getBoundingClientRect();
   const viewBox = canvas.viewBox.baseVal;
-  return {
+  return currentSourceTransform().svgToAnalysis({
     x: (event.clientX - rect.left) / rect.width * viewBox.width,
     y: (event.clientY - rect.top) / rect.height * viewBox.height,
-  };
+  });
 }
 
 function renderArchitecturalPlan(plan, state) {
@@ -164,6 +193,8 @@ function renderArchitecturalPlan(plan, state) {
   document.querySelector("#furniture-layer").style.display = sourceOnly || workflowState !== "furnish" ? "none" : "block";
   document.querySelector("#measurement-layer").style.display = sourceOnly ? "none" : "block";
   const scale = plan.sourceTransform?.pixelsPerMillimetre || 1;
+  const sourceTransform = currentSourceTransform(scale);
+  const sourceLayerTransform = `translate(${sourceTransform.offsetX} ${sourceTransform.offsetY}) scale(${sourceTransform.scale})`;
   const candidateIds = new Set(state.candidates.map((candidate) => candidate.id));
   const wallMarkup = plan.walls.filter((wall) => !candidateIds.has(wall.id)).map((wall) => {
     const a = wall.a || wall.geometry?.a;
@@ -187,16 +218,16 @@ function renderArchitecturalPlan(plan, state) {
   const candidateMarkup = state.candidates.map((item) => {
     const className = `vector-candidate ${item.confirmed ? "confirmed" : "unresolved"} ${selectedCandidateId === item.id ? "selected" : ""}`;
     if (item.geometry.a && item.geometry.b) {
-      return `<line data-candidate-id="${item.id}" class="${className}" x1="${item.geometry.a.x * scale}" y1="${item.geometry.a.y * scale}" x2="${item.geometry.b.x * scale}" y2="${item.geometry.b.y * scale}"/>`;
+      return `<line data-candidate-id="${escapeMarkup(item.id)}" class="${className}" x1="${item.geometry.a.x * scale}" y1="${item.geometry.a.y * scale}" x2="${item.geometry.b.x * scale}" y2="${item.geometry.b.y * scale}"/>`;
     }
     const centre = item.geometry.centre || { x: 0, y: 0 };
-    return `<circle data-candidate-id="${item.id}" class="${className}" cx="${centre.x * scale}" cy="${centre.y * scale}" r="7"/>`;
+    return `<circle data-candidate-id="${escapeMarkup(item.id)}" class="${className}" cx="${centre.x * scale}" cy="${centre.y * scale}" r="7"/>`;
   }).join("");
-  vectorLayer.innerHTML = wallMarkup + roomMarkup + openingMarkup + candidateMarkup;
-  document.querySelector("#fixture-layer").innerHTML = plan.fixtures.map((fixture) => {
+  vectorLayer.innerHTML = `<g transform="${sourceLayerTransform}">${wallMarkup + roomMarkup + openingMarkup + candidateMarkup}</g>`;
+  document.querySelector("#fixture-layer").innerHTML = `<g transform="${sourceLayerTransform}">${plan.fixtures.map((fixture) => {
     const centre = fixture.centre || fixture.geometry?.centre;
     return centre ? `<circle class="vector-fixture" cx="${centre.x * scale}" cy="${centre.y * scale}" r="6"/>` : "";
-  }).join("");
+  }).join("")}</g>`;
   document.querySelectorAll("[data-plan-view]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.planView === state.view));
   });
@@ -207,6 +238,9 @@ function renderArchitecturalPlan(plan, state) {
 }
 
 function syncReviewedCandidates() {
+  if (!editorState.candidates.length && (model.walls.length || model.openings.length || model.fixtures.length)) {
+    editorState = restoreEditorState(model);
+  }
   const readiness = editorReadiness(editorState);
   model.candidatesReviewed = readiness.ready && editorState.reviewComplete;
   model.walls = editorState.candidates
@@ -230,6 +264,7 @@ function syncDetectedRoomsToModel() {
   const canvas = document.querySelector("#plan-canvas").viewBox.baseVal;
   model.rooms = detectedRooms.map((room, index) => ({
     id: `room-${index + 1}`,
+    key: room.key,
     name: room.name,
     closed: true,
     confirmed: true,
@@ -408,6 +443,17 @@ function productById(id) {
   return products.find((product) => product.id === id);
 }
 
+function activeV2Room() {
+  return model.rooms.find((room) => room.id === activeRoom || room.key === activeRoom || room.name === roomData[activeRoom]?.name)
+    || model.rooms.find((room) => room.confirmed && room.closed);
+}
+
+function itemBelongsToRoom(item, roomKey) {
+  const room = model.rooms.find((candidate) => candidate.id === item.roomId);
+  return item.roomId === roomKey || room?.key === roomKey || room?.name === roomData[roomKey]?.name
+    || (roomKey === activeRoom && room?.id === activeV2Room()?.id);
+}
+
 function parseDimensions(product) {
   const values = product.dimensions.match(/\d+/g)?.map(Number) || [1000, 800];
   return { width: values[0] || 1000, depth: values[1] || values[0] || 800 };
@@ -486,7 +532,7 @@ function renderFurnitureBoard(scope = "room") {
   });
   const roomEntries = boardScope === "room" ? [[activeRoom, roomData[activeRoom]]] : Object.entries(roomData);
   furnitureBoard.innerHTML = roomEntries.map(([roomId, room]) => {
-    const placed = model.furniture.filter((item) => item.roomId === roomId);
+    const placed = model.furniture.filter((item) => itemBelongsToRoom(item, roomId));
     const counts = placed.reduce((map, item) => map.set(item.productId, (map.get(item.productId) || 0) + 1), new Map());
     const placedCards = placed
       .map((item) => ({ item, product: productById(item.productId) }))
@@ -756,6 +802,7 @@ function roomPolygonInMillimetres(roomId) {
   const detected = model.rooms.find((room) => room.id === roomId || room.key === roomId || room.name === roomData[roomId]?.name);
   const polygon = detected?.geometry?.points || detected?.polygon || detected?.points;
   if (Array.isArray(polygon) && polygon.length >= 3) return polygon;
+  if (model.calibration?.status === "pass") return [];
   const legacy = roomData[roomId];
   if (!legacy) return [];
   const { width, height } = document.querySelector("#plan-canvas").viewBox.baseVal;
@@ -797,7 +844,7 @@ function selectionMarkup(item) {
   return `<g class="furniture-selection" transform="rotate(${item.rotation} ${item.cx} ${item.cy})">
     <rect class="selection-outline" x="${x}" y="${y}" width="${item.width}" height="${item.depth}"/>
     <line class="rotation-stem" x1="${item.cx}" y1="${y}" x2="${item.cx}" y2="${y - 260}"/>
-    <circle class="rotation-handle" data-rotation-handle="${item.id}" cx="${item.cx}" cy="${y - 310}" r="70"/>
+    <circle class="rotation-handle" data-rotation-handle="${escapeMarkup(item.id)}" cx="${item.cx}" cy="${y - 310}" r="70"/>
     <line class="furniture-dimension" x1="${x}" y1="${y + item.depth + 100}" x2="${x + item.width}" y2="${y + item.depth + 100}"/>
   </g><text class="furniture-dimension-label" x="${item.cx}" y="${item.cy + item.depth / 2 + 185}" text-anchor="middle">${item.width} × ${item.depth} mm · ${item.rotation}°</text>`;
 }
@@ -805,9 +852,11 @@ function selectionMarkup(item) {
 function renderFurnitureLayer() {
   ensureFurnitureModel();
   const scale = drawingScale();
-  const items = model.furniture.filter((item) => item.roomId === activeRoom);
+  const items = model.furniture.filter((item) => itemBelongsToRoom(item, activeRoom));
   items.forEach((item) => { item.issues = furnitureIssues(item); });
-  layer.innerHTML = `<g transform="scale(${scale})">${items.map((item) => {
+  const transform = currentSourceTransform(scale);
+  const drawingTransform = `translate(${transform.offsetX} ${transform.offsetY}) scale(${transform.scale * scale})`;
+  layer.innerHTML = `<g transform="${drawingTransform}">${items.map((item) => {
     const product = productById(item.productId);
     if (!product) return "";
     const markup = renderFurnitureSymbol({ product, item, selected: item.id === selectedUid });
@@ -815,12 +864,13 @@ function renderFurnitureLayer() {
   }).join("")}</g>`;
   annotationLayer.querySelector("[data-furniture-measurements]")?.remove();
   const selected = items.find((item) => item.id === selectedUid);
-  annotationLayer.insertAdjacentHTML("beforeend", `<g data-furniture-measurements transform="scale(${scale})">${selectionMarkup(selected)}</g>`);
+  annotationLayer.insertAdjacentHTML("beforeend", `<g data-furniture-measurements transform="${drawingTransform}">${selectionMarkup(selected)}</g>`);
   updateSelection();
   updateAnalysis();
 }
 
 function addFurniture(productId) {
+  if (!validatePlanModel(model).valid) return;
   const product = productById(productId);
   if (!product) return;
   const room = roomData[activeRoom];
@@ -849,21 +899,22 @@ function addFurniture(productId) {
   };
   placements.push(item);
   const roomPolygon = roomPolygonInMillimetres(activeRoom);
-  const roomCentre = roomPolygon.length ? {
-    x: roomPolygon.reduce((sum, point) => sum + point.x, 0) / roomPolygon.length,
-    y: roomPolygon.reduce((sum, point) => sum + point.y, 0) / roomPolygon.length,
-  } : { x: room.width * 500, y: room.depth * 500 };
+  const roomCentre = polygonInteriorPoint(roomPolygon);
   const dimensions = parseDimensions(product);
-  model = upsertFurniture(model, {
+  const v2Room = activeV2Room();
+  if (!v2Room) return;
+  const mutation = mutateFurniture(model, { type: "add", item: {
     id: item.uid,
     productId,
-    roomId: activeRoom,
+    roomId: v2Room.id,
     cx: roomCentre.x,
     cy: roomCentre.y,
     ...dimensions,
     rotation: 0,
     issues: [],
-  });
+  } });
+  if (!mutation.ok) return;
+  model = mutation.model;
   syncFurniturePlacement(model.furniture.find((value) => value.id === item.uid));
   selectedUid = item.uid;
   savePlan();
@@ -874,7 +925,9 @@ function addProduct(productId) { addFurniture(productId); }
 
 function removeSelected() {
   if (!selectedUid) return;
-  model = removeFurniture(model, selectedUid);
+  const mutation = mutateFurniture(model, { type: "remove", id: selectedUid });
+  if (!mutation.ok) return;
+  model = mutation.model;
   placements = placements.filter((item) => item.uid !== selectedUid);
   selectedUid = null;
   savePlan();
@@ -893,20 +946,20 @@ function rotateSelected(delta) {
 }
 
 function moveFurniture(id, centreMm) {
+  const mutation = mutateFurniture(model, { type: "move", id, centre: centreMm });
+  if (!mutation.ok) return;
+  model = mutation.model;
   const item = model.furniture.find((value) => value.id === id);
-  if (!item || !Number.isFinite(centreMm?.x) || !Number.isFinite(centreMm?.y)) return;
-  item.cx = centreMm.x;
-  item.cy = centreMm.y;
   item.issues = furnitureIssues(item);
   syncFurniturePlacement(item);
   renderFurnitureLayer();
 }
 
 function rotateFurniture(id, angle) {
+  const mutation = mutateFurniture(model, { type: "rotate", id, angle });
+  if (!mutation.ok) return;
+  model = mutation.model;
   const item = model.furniture.find((value) => value.id === id);
-  const rotated = rotateItemKeepingCentre(item, angle);
-  if (!item || rotated === item) return;
-  Object.assign(item, rotated);
   item.issues = furnitureIssues(item);
   syncFurniturePlacement(item);
   selectedUid = id;
@@ -942,9 +995,12 @@ function computeAnalysis() {
   const dining = items.find((item) => productById(item.productId)?.category === "Dining Table");
   const bed = items.find((item) => productById(item.productId)?.category === "Bed");
 
-  let walkway = Math.max(520, Math.round(1320 - Math.max(0, coverage - 28) * 23));
-  if (items.some((item) => item.x + item.w > room.focus.left + room.focus.width - 2)) walkway -= 180;
-  if (items.some((item) => item.y + item.h > room.focus.top + room.focus.height - 2)) walkway -= 120;
+  const v2Items = model.furniture.filter((item) => itemBelongsToRoom(item, activeRoom));
+  const v2Room = activeV2Room();
+  const measuredClearances = v2Items.map((item) => calculateClearance({
+    item, room: v2Room, walls: model.walls, fixtures: model.fixtures, furniture: v2Items,
+  }).minimumMillimetres).filter(Number.isFinite);
+  const walkway = measuredClearances.length ? Math.max(0, Math.round(Math.min(...measuredClearances))) : 0;
 
   let score = 95;
   score -= Math.max(0, coverage - 34) * 1.3;
@@ -1031,7 +1087,8 @@ function pointerToMillimetres(event) {
   const svg = document.querySelector("#plan-canvas");
   const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
   const scale = drawingScale();
-  return { x: point.x / scale, y: point.y / scale };
+  const analysisPoint = currentSourceTransform(scale).svgToAnalysis(point);
+  return { x: analysisPoint.x / scale, y: analysisPoint.y / scale };
 }
 
 function startDrag(event, element) {
@@ -1173,6 +1230,8 @@ async function fileToCanvas(file) {
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(viewport.width);
     canvas.height = Math.round(viewport.height);
+    canvas.sourceWidth = natural.width;
+    canvas.sourceHeight = natural.height;
     await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
     return canvas;
   }
@@ -1183,6 +1242,8 @@ async function fileToCanvas(file) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
+  canvas.sourceWidth = bitmap.width;
+  canvas.sourceHeight = bitmap.height;
   canvas.getContext("2d", { willReadFrequently: true }).drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   return canvas;
@@ -1792,6 +1853,31 @@ document.querySelector("#save-reference").addEventListener("click", () => {
     document.querySelector("#calibration-result").textContent = error.message;
   }
 });
+document.querySelector("#confirm-calibration-warning").addEventListener("click", () => {
+  if (model.calibration?.status !== "warning") return;
+  const confirmed = resolveCalibration({
+    primary: model.calibration.primary,
+    secondary: model.calibration.secondary,
+    inferred: model.calibration.inferred,
+    warningConfirmed: true,
+  });
+  if (confirmed.status !== "pass") return;
+  model.calibration = { ...model.calibration, ...confirmed };
+  const transform = currentSourceTransform(confirmed.pixelsPerMillimetre);
+  model.sourceTransform = {
+    originX: 0, originY: 0, pixelsPerMillimetre: confirmed.pixelsPerMillimetre,
+    sourceWidth: transform.sourceWidth, sourceHeight: transform.sourceHeight,
+    analysisWidth: transform.analysisWidth, analysisHeight: transform.analysisHeight,
+    viewBoxWidth: transform.viewBoxWidth, viewBoxHeight: transform.viewBoxHeight,
+    preserveAspectRatio: transform.preserveAspectRatio,
+  };
+  document.querySelector("#confirm-calibration-warning").hidden = true;
+  document.querySelector("#calibration-result").textContent = `Scale warning confirmed (${confirmed.pixelsPerMillimetre.toFixed(4)} px/mm).`;
+  rebuildExtractedCandidates();
+  setWorkflowState("review-vector");
+  savePlan();
+  renderArchitecturalPlan(model, editorState);
+});
 document.querySelectorAll("[data-plan-view]").forEach((button) => {
   button.addEventListener("click", () => {
     editorState = reduceEditor(editorState, { type: "set-view", view: button.dataset.planView });
@@ -1925,8 +2011,10 @@ restoredPlanState.retainedProductIds.forEach((id) => {
   }
 });
 const migrationNotice = document.querySelector("#migration-notice");
-migrationNotice.hidden = !restoredPlanState.migrated;
-if (restoredPlanState.migrated) {
+migrationNotice.hidden = !restoredPlanState.migrated && !restoredPlanState.recoveryNotice;
+if (restoredPlanState.recoveryNotice) {
+  migrationNotice.textContent = restoredPlanState.recoveryNotice;
+} else if (restoredPlanState.migrated) {
   migrationNotice.textContent = restoredPlanState.retainedProductIds.length
     ? "The planner now uses verified real-world scale. Your furniture shortlist was kept, but old positions must be placed again."
     : "The planner now uses verified real-world scale. Your old layout could not be migrated, and no current products were available to keep.";

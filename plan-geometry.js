@@ -154,3 +154,26 @@ function pointSegmentDistance(point, { a, b }) {
 export function nearestSegmentDistance(polygon, wall) {
   return Math.min(...polygon.map((point) => pointSegmentDistance(point, wall)));
 }
+
+export function polygonInteriorPoint(polygon) {
+  if (!Array.isArray(polygon) || polygon.length < 3) throw new Error("Room polygon requires at least three points");
+  const xs = polygon.map((point) => point.x);
+  const ys = polygon.map((point) => point.y);
+  const bounds = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  let best = null;
+  for (let row = 1; row < 25; row++) {
+    for (let column = 1; column < 25; column++) {
+      const point = {
+        x: bounds.minX + (bounds.maxX - bounds.minX) * column / 25,
+        y: bounds.minY + (bounds.maxY - bounds.minY) * row / 25,
+      };
+      if (!pointInsideOrOnBoundary(point, polygon)) continue;
+      const clearance = Math.min(...polygon.map((start, index) => pointSegmentDistance(point, {
+        a: start, b: polygon[(index + 1) % polygon.length],
+      })));
+      if (!best || clearance > best.clearance) best = { ...point, clearance };
+    }
+  }
+  if (!best) throw new Error("Room polygon has no usable interior");
+  return { x: best.x, y: best.y };
+}

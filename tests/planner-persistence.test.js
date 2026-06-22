@@ -49,6 +49,7 @@ test("corrupt V2 is removed and recovers to a fresh plan", () => {
   assert.deepEqual(result.model, createPlanModel());
   assert.equal(result.migrated, false);
   assert.equal(storage.getItem("homeversePlanV2"), null);
+  assert.match(result.recoveryNotice, /invalid and has been reset safely/);
 });
 
 test("version 2 without the required model structure is treated as corrupt", () => {
@@ -136,7 +137,7 @@ test("restored confirmed walls are rendered even without transient editor candid
   const script = await readFile(new URL("../planner.js", import.meta.url), "utf8");
 
   assert.match(script, /const wallMarkup = plan\.walls\.filter/);
-  assert.match(script, /vectorLayer\.innerHTML = wallMarkup \+ roomMarkup/);
+  assert.match(script, /vectorLayer\.innerHTML = `<g transform="\$\{sourceLayerTransform\}">\$\{wallMarkup \+ roomMarkup/);
 });
 
 test("furniture board skips unknown products if runtime state drifts", async () => {
