@@ -176,3 +176,30 @@ Bounds are interpreted as axis-aligned millimetre geometry, matching the current
 ### Remaining attention point
 
 The shared polygon kernel handles simple concave polygons. Self-intersecting fixture polygons remain invalid input and should be rejected by any future freeform fixture editor.
+
+---
+
+## Final wall-thickness correction
+
+### Fix map
+
+- Added pure `wallStrokeWidth`, deriving source-space SVG stroke width from `thicknessMillimetres × pixelsPerMillimetre`.
+- Wall lines now use a dedicated `.vector-wall` class and inline `--wall-stroke` custom property. They no longer inherit `.vector-candidate`'s fixed 6px, non-scaling stroke.
+- Confirmed/unresolved colours are shared across wall and non-wall candidates, while non-wall points retain their fixed visible screen stroke.
+- Wall selection uses a drop-shadow highlight only; it never changes `stroke-width`, so selecting a wall does not falsify its geometric thickness.
+
+### RED/GREEN evidence
+
+- RED: focused test failed at module link because `wallStrokeWidth` did not exist, proving the thickness behavior was absent.
+- GREEN: 90mm and 200mm walls at 0.1px/mm resolve to distinct 9px and 20px source-space strokes; CSS contracts confirm walls do not use non-scaling-stroke and selected walls do not override width.
+
+### Verification
+
+- Focused wall-thickness suite: 2/2 pass.
+- Full suite: 104/104 pass.
+- All project/test JavaScript files pass `node --check`.
+- `git diff --check` passes; `products.js` remains unchanged.
+
+### Attention point
+
+The custom property is expressed in analysis/source SVG units and then passes through the existing preserveAspectRatio transform, keeping wall geometry aligned with the source image at different viewport sizes.

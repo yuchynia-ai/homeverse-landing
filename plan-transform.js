@@ -3,6 +3,12 @@ const finitePositive = (value, name) => {
   return value;
 };
 
+export function wallStrokeWidth({ thicknessMillimetres, pixelsPerMillimetre }) {
+  const thickness = finitePositive(thicknessMillimetres, "thicknessMillimetres");
+  const scale = finitePositive(pixelsPerMillimetre, "pixelsPerMillimetre");
+  return thickness * scale;
+}
+
 export function createSourceSvgTransform(options) {
   const sourceWidth = finitePositive(options.sourceWidth, "sourceWidth");
   const sourceHeight = finitePositive(options.sourceHeight, "sourceHeight");

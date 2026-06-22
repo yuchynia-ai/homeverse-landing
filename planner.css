@@ -703,9 +703,11 @@ button { color: inherit; }
 .vector-toolbar button[aria-pressed="true"] { background: #c9ee56; color: var(--ink); }
 .vector-toolbar label { margin-left: auto; display: flex; gap: 6px; align-items: center; font-size: 10px; }
 .vector-candidate { stroke-width: 6; vector-effect: non-scaling-stroke; cursor: pointer; }
-.vector-candidate.confirmed { stroke: #173a32; fill: white; }
-.vector-candidate.unresolved { stroke: #ff914d; fill: rgba(255,145,77,.18); }
+.vector-wall { stroke-width: var(--wall-stroke); cursor: pointer; }
+.vector-candidate.confirmed, .vector-wall.confirmed { stroke: #173a32; fill: white; }
+.vector-candidate.unresolved, .vector-wall.unresolved { stroke: #ff914d; fill: rgba(255,145,77,.18); }
 .vector-candidate.selected { stroke-width: 10; }
+.vector-wall.selected { filter: drop-shadow(0 0 4px rgba(201,238,86,.95)); }
 .vector-room { fill: rgba(23,58,50,.04); stroke: #173a32; stroke-width: 2; }
 .vector-opening { stroke: #9ab9ad; stroke-width: 9; }
 .vector-fixture { fill: rgba(23,58,50,.12); stroke: #173a32; stroke-width: 2; }
