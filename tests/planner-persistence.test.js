@@ -16,7 +16,7 @@ function memoryStorage(entries = {}) {
 test("V2 plan round-trips through storage", () => {
   const storage = memoryStorage();
   const model = createPlanModel();
-  model.walls = [{ id: "wall-1", a: { x: 0, y: 0 }, b: { x: 4200, y: 0 } }];
+  model.walls = [{ id: "wall-1", a: { x: 0, y: 0 }, b: { x: 4200, y: 0 }, confirmed: true }];
 
   savePlanState(storage, model);
 

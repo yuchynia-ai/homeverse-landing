@@ -52,6 +52,7 @@ function reviewSnapshotConsistent(model) {
   if (!review || model.candidatesReviewed !== review.reviewComplete) return false;
   if (!review.reviewComplete) return model.candidatesReviewed === false;
   if (!review.candidates.every((candidate) => candidate.confirmed)) return false;
+  if ([...model.walls, ...model.openings, ...model.fixtures].some((element) => element.confirmed !== true)) return false;
   const confirmedElements = [
     ...model.walls.filter((element) => element.confirmed === true).map((element) => ({ type: "wall", element })),
     ...model.openings.filter((element) => element.confirmed === true).map((element) => ({ type: element.type || "opening", element })),
@@ -148,21 +149,24 @@ export function parsePlan(json) {
   }
 
   const validWalls = model.walls.every((wall) => typeof wall.id === "string"
+    && typeof wall.confirmed === "boolean"
     && finitePoint(wall.a || wall.geometry?.a)
     && finitePoint(wall.b || wall.geometry?.b)
     && (wall.thickness === undefined || Number.isFinite(wall.thickness)));
-  if (!validWalls) throw new Error("Invalid wall geometry");
+  if (!validWalls) throw new Error("Invalid wall geometry or confirmed flag");
   const validRooms = model.rooms.every((room) => typeof room.id === "string"
     && finitePolygon(room.polygon || room.points || room.geometry?.points));
   if (!validRooms) throw new Error("Invalid room geometry");
   const validOpenings = model.openings.every((opening) => typeof opening.id === "string"
+    && typeof opening.confirmed === "boolean"
     && ((finitePoint(opening.a || opening.geometry?.a) && finitePoint(opening.b || opening.geometry?.b))
       || finitePoint(opening.centre || opening.geometry?.centre)));
-  if (!validOpenings) throw new Error("Invalid opening geometry");
+  if (!validOpenings) throw new Error("Invalid opening geometry or confirmed flag");
   const validFixtures = model.fixtures.every((fixture) => typeof fixture.id === "string"
+    && typeof fixture.confirmed === "boolean"
     && (finitePoint(fixture.centre || fixture.geometry?.centre)
       || finitePolygon(fixture.polygon || fixture.points || fixture.geometry?.points)));
-  if (!validFixtures) throw new Error("Invalid fixture geometry");
+  if (!validFixtures) throw new Error("Invalid fixture geometry or confirmed flag");
 
   if (model.sourceTransform && ((model.calibration?.status !== "pass"
     && (!Number.isFinite(model.sourceTransform.pixelsPerMillimetre) || model.sourceTransform.pixelsPerMillimetre <= 0))

@@ -193,8 +193,9 @@ function renderArchitecturalPlan(plan, state) {
   const wallMarkup = plan.walls.filter((wall) => !candidateIds.has(wall.id)).map((wall) => {
     const a = wall.a || wall.geometry?.a;
     const b = wall.b || wall.geometry?.b;
+    const strokeWidth = Math.max(1, Number(wall.thickness ?? wall.geometry?.thickness) * scale || 1);
     return a && b
-      ? `<line class="vector-candidate confirmed" x1="${a.x * scale}" y1="${a.y * scale}" x2="${b.x * scale}" y2="${b.y * scale}"/>`
+      ? `<line class="vector-candidate confirmed" stroke-width="${strokeWidth}" x1="${a.x * scale}" y1="${a.y * scale}" x2="${b.x * scale}" y2="${b.y * scale}"/>`
       : "";
   }).join("");
   const roomMarkup = plan.rooms.map((room) => {
@@ -212,7 +213,8 @@ function renderArchitecturalPlan(plan, state) {
   const candidateMarkup = state.candidates.map((item) => {
     const className = `vector-candidate ${item.confirmed ? "confirmed" : "unresolved"} ${selectedCandidateId === item.id ? "selected" : ""}`;
     if (item.geometry.a && item.geometry.b) {
-      return `<line data-candidate-id="${escapeMarkup(item.id)}" class="${className}" x1="${item.geometry.a.x * scale}" y1="${item.geometry.a.y * scale}" x2="${item.geometry.b.x * scale}" y2="${item.geometry.b.y * scale}"/>`;
+      const strokeWidth = Math.max(1, Number(item.geometry.thickness) * scale || 1);
+      return `<line data-candidate-id="${escapeMarkup(item.id)}" class="${className}" stroke-width="${strokeWidth}" x1="${item.geometry.a.x * scale}" y1="${item.geometry.a.y * scale}" x2="${item.geometry.b.x * scale}" y2="${item.geometry.b.y * scale}"/>`;
     }
     const centre = item.geometry.centre || { x: 0, y: 0 };
     return `<circle data-candidate-id="${escapeMarkup(item.id)}" class="${className}" cx="${centre.x * scale}" cy="${centre.y * scale}" r="7"/>`;

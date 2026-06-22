@@ -146,3 +146,33 @@ Coverage is geometric footprint ratio, not a usability score. Nearest clearance 
 ### Remaining attention point
 
 Bounds are interpreted as axis-aligned millimetre geometry, matching the current vectorizer output. A future rotated fixed-fixture schema should persist an explicit polygon rather than overloading bounds.
+
+---
+
+## Fifth full-review correction wave
+
+### Additional finding map
+
+1. **All architectural elements must be confirmed** — completed review now rejects any wall, opening, or fixture whose `confirmed` value is not exactly `true`. Parse-time schema requires a boolean `confirmed` field for all three collections. Review set equivalence therefore cannot ignore an extra false/unset element.
+2. **Shared concave polygon kernel** — added `plan-polygon.js` with general segment intersection, symmetric segment distance, point-in-polygon containment, polygon distance, and concave-safe polygon intersection. `plan-clearance.js` and `fixtureCollisionIssues` now consume the same kernel. Furniture in an L-fixture notch remains clear; furniture on either arm collides; ordinary convex collision remains covered.
+3. **Wall visual thickness** — saved and candidate wall SVG lines now derive `stroke-width` from `thickness × pixelsPerMillimetre`, inside the same source-to-SVG transform used for geometry.
+
+### Fifth-wave RED/GREEN evidence
+
+- Focused RED exposed three intended failures:
+  - completed review ignored an extra `confirmed:false` wall;
+  - parse accepted missing confirmed flags (the first run was initially intercepted by calibration validation, then isolated to schema state);
+  - convex SAT falsely reported collision for furniture inside an L-shaped fixture notch.
+- The ordinary convex-footprint regression was GREEN before and after extraction.
+- Focused GREEN confirms all three architecture collections, L-notch/arm behavior, and convex compatibility.
+
+### Fifth-wave verification
+
+- Focused fifth-review suite: 4/4 pass.
+- Full suite: 102/102 pass.
+- All project/test JavaScript files pass `node --check`.
+- `git diff --check` passes; `products.js` remains unchanged.
+
+### Remaining attention point
+
+The shared polygon kernel handles simple concave polygons. Self-intersecting fixture polygons remain invalid input and should be rejected by any future freeform fixture editor.

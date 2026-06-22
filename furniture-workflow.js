@@ -1,4 +1,5 @@
-import { furniturePolygon, polygonsIntersect } from "./plan-geometry.js";
+import { furniturePolygon } from "./plan-geometry.js";
+import { polygonsIntersectGeneral } from "./plan-polygon.js";
 
 const FIXTURE_SIZE_MM = Object.freeze({
   bath: { width: 900, depth: 1800 },
@@ -73,7 +74,7 @@ export function fixtureCollisionIssues(item, fixtures) {
   const polygon = furniturePolygon(item);
   return fixtures.flatMap((fixture) => {
     const footprint = fixtureFootprint(fixture);
-    if (footprint.length < 3 || !polygonsIntersect(polygon, footprint)) return [];
+    if (footprint.length < 3 || !polygonsIntersectGeneral(polygon, footprint)) return [];
     return [`Overlaps ${fixture.label || fixture.type || "fixture"}`];
   });
 }
